@@ -10,8 +10,6 @@ import webbrowser
 
 import config
 from dashboard import app, bot_process
-from modules import twitch_api
-from modules.errors import UserError
 
 logger = logging.getLogger("start")
 
@@ -26,11 +24,7 @@ def _port_taken() -> bool:
 
 def _after_start():
     webbrowser.open(URL)
-    if twitch_api.is_configured() and config.get("TWITCH_CHANNEL"):
-        try:
-            bot_process.start()
-        except UserError as e:
-            logger.info(f"Bot non lancé : {e}")
+    bot_process.start_if_ready()
 
 
 def main():

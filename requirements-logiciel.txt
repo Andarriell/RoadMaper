@@ -1,0 +1,5 @@
+# Pour fabriquer le logiciel Windows (construire_logiciel.bat). Versions figées :
+# logiciel.py s'appuie sur un détail interne de pywebview (winforms.is_chromium).
+-r requirements.txt
+pywebview==6.2.1
+pyinstaller==6.22.3

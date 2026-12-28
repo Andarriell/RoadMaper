@@ -11,10 +11,14 @@
     {% if setup %}
     <h1>Bienvenue sur streamdash</h1>
     <p>Choisis d'abord un mot de passe. Il protège ton dashboard et reste sur ce PC, dans le fichier <code>.env</code>.</p>
+    {% elif no_password %}
+    <h1>streamdash est ouvert dans sa fenêtre</h1>
+    <p>Ce dashboard s'utilise dans le logiciel. Si tu vois cette page dans sa fenêtre, ferme-le et relance-le.</p>
     {% else %}
     <h1>{{ settings.channel_name }}</h1>
     <p>Entre le mot de passe du dashboard.</p>
     {% endif %}
+    {% if setup or not no_password %}
     <form id="form" data-setup="{{ 'oui' if setup else '' }}">
       <label for="password">Mot de passe</label>
       <input id="password" name="password" type="password" required {% if setup %}minlength="8" autocomplete="new-password"{% else %}autocomplete="current-password"{% endif %} autofocus>
@@ -23,6 +27,7 @@
       <button class="btn primary big" type="submit">{{ "Créer mon dashboard" if setup else "Se connecter" }}</button>
     </form>
     {% if not setup %}<p class="hint">Mot de passe oublié ? Il est écrit dans le fichier <code>.env</code>, à la ligne DASHBOARD_PASSWORD.</p>{% endif %}
+    {% endif %}
   </main>
   <script type="module" src="{{ url_for('static', filename='js/login.js') }}"></script>
 </body>

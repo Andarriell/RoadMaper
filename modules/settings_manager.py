@@ -7,6 +7,7 @@ dans du CSS et dans le chat, et un thème peut venir de quelqu'un d'autre.
 """
 
 import copy
+import os
 import re
 
 import config
@@ -135,6 +136,11 @@ def load_settings() -> dict:
     """Réglages enregistrés, complétés par les valeurs par défaut : un réglage
     ajouté par une mise à jour apparaît sans rien casser."""
     return _merge(default_settings(), read_json(SETTINGS_FILE, {}) or {})
+
+
+def is_untouched() -> bool:
+    """Vrai tant que rien n'a été réglé : sert à reconnaître un premier lancement."""
+    return not os.path.exists(SETTINGS_FILE)
 
 
 def _merge(base: dict, extra: dict) -> dict:

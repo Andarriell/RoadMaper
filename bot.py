@@ -346,7 +346,7 @@ def stop_with_dashboard():
 def main() -> int:
     channel = config.get("TWITCH_CHANNEL").lstrip("#")
     if not channel or not twitch_api.is_configured():
-        logger.error("❌ Aucun compte Twitch connecté. Lance le dashboard pour le configurer (demarrer.bat).")
+        logger.error("❌ Aucun compte Twitch connecté. Connecte-le dans Paramètres > Comptes.")
         return 1
     if live_state.bot_status()["running"]:
         logger.error("❌ Le bot tourne déjà : deux bots répondraient en double dans le chat.")
@@ -369,7 +369,11 @@ def main() -> int:
     return 0
 
 
-if __name__ == "__main__":
+def run() -> int:
     if "--suit-le-dashboard" in sys.argv:
         threading.Thread(target=stop_with_dashboard, daemon=True).start()
-    sys.exit(main())
+    return main()
+
+
+if __name__ == "__main__":
+    sys.exit(run())

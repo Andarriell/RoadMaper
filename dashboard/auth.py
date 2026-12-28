@@ -3,9 +3,14 @@ Accès au dashboard : une page de connexion et un cookie de session.
 
 Tant qu'aucun mot de passe n'existe (premier lancement), seule la page qui
 permet d'en choisir un est accessible, et uniquement depuis cette machine.
+
+Dans le logiciel, il n'y a pas de mot de passe à choisir : la fenêtre s'ouvre avec
+une clé à usage unique. Les autres programmes du PC, navigateur compris, peuvent
+joindre le même port mais n'ont pas cette clé.
 """
 
 import hmac
+import secrets
 import time
 from urllib.parse import urlparse
 
@@ -13,7 +18,7 @@ from flask import Blueprint, jsonify, redirect, render_template, request, sessio
 
 import config
 from dashboard.web import body
-from modules import private_store
+from modules import game_manager, private_store, settings_manager
 from modules.errors import UserError
 
 bp = Blueprint("auth", __name__)
@@ -23,13 +28,14 @@ _MAX_FAILURES = 5
 _LOCK_SECONDS = 30
 _failures = {"count": 0, "until": 0.0}
 
-_PUBLIC = {"static", "auth.login", "auth.login_submit", "auth.setup", "auth.setup_submit"}
+_PUBLIC = {"static", "auth.login", "auth.login_submit", "auth.setup", "auth.setup_submit", "auth.open_window"}
 _OVERLAY = {"overlay.page", "overlay.state"}
 _LOCAL_HOSTS = {"localhost", "127.0.0.1"}
+_window_key: str | None = None
 
 
 def is_setup_needed() -> bool:
-    return not config.get("DASHBOARD_PASSWORD")
+    return not config.DESKTOP and not config.get("DASHBOARD_PASSWORD")
 
 
 def same(a: str, b: str) -> bool:
@@ -79,13 +85,36 @@ def _open_session():
     session["mark"] = _session_mark()
 
 
+def window_url() -> str:
+    """Adresse à ouvrir dans la fenêtre du logiciel, valable une seule fois."""
+    global _window_key
+    _window_key = secrets.token_urlsafe(32)
+    return f"http://localhost:{config.DASHBOARD_PORT}/ouvrir?cle={_window_key}"
+
+
+@bp.get("/ouvrir")
+def open_window():
+    global _window_key
+    if not _window_key or not same(request.args.get("cle", ""), _window_key):
+        return redirect(url_for("auth.login"))
+    _window_key = None
+    _open_session()
+    first_time = settings_manager.is_untouched() and not game_manager.list_games()
+    return redirect("/#bienvenue" if first_time else "/")
+
+
 @bp.get("/connexion")
 def login():
-    return redirect("/") if is_logged_in() else render_template("login.html", setup=False)
+    if is_logged_in():
+        return redirect("/")
+    return render_template("login.html", setup=False, no_password=not config.get("DASHBOARD_PASSWORD"))
 
 
 @bp.post("/connexion")
 def login_submit():
+    # Sans ce contrôle, un mot de passe vide ouvrirait un logiciel qui n'en a pas.
+    if not config.get("DASHBOARD_PASSWORD"):
+        raise UserError("Ouvre streamdash depuis le logiciel.", 403)
     now = time.monotonic()
     if now < _failures["until"]:
         raise UserError(f"Trop d'essais. Attends {int(_failures['until'] - now) + 1} secondes.", 429)

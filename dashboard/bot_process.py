@@ -1,15 +1,20 @@
 """Lance et arrête le bot depuis le dashboard, pour n'avoir qu'une chose à ouvrir."""
 
 import atexit
+import logging
 import os
 import subprocess
 import sys
 
+import config
 from modules import live_state, twitch_api
 from modules.errors import UserError
-from modules.paths import BASE_DIR
+from modules.paths import BASE_DIR, FROZEN
+
+logger = logging.getLogger(__name__)
 
 FOLLOW_PARENT = "--suit-le-dashboard"
+BOT_MODE = "--bot"
 
 _process: subprocess.Popen | None = None
 
@@ -35,6 +40,21 @@ def status() -> dict:
     }
 
 
+def _command() -> list[str]:
+    # Dans le logiciel il n'y a pas de Python à part : le même .exe sert aux deux.
+    program = [sys.executable, BOT_MODE] if FROZEN else [sys.executable, os.path.join(BASE_DIR, "bot.py")]
+    return [*program, FOLLOW_PARENT]
+
+
+def start_if_ready():
+    """Au lancement de streamdash : démarre le bot s'il est configuré."""
+    if twitch_api.is_configured() and config.get("TWITCH_CHANNEL"):
+        try:
+            start()
+        except UserError as e:
+            logger.info(f"Bot non lancé : {e}")
+
+
 def start():
     global _process
     if _is_ours() or live_state.bot_status()["connected"]:
@@ -46,7 +66,7 @@ def start():
     # tenu par le dashboard : si celui-ci disparaît, même fenêtre fermée d'un coup,
     # le tube se ferme et le bot s'arrête au lieu de rester seul dans le chat.
     _process = subprocess.Popen(
-        [sys.executable, os.path.join(BASE_DIR, "bot.py"), FOLLOW_PARENT], cwd=BASE_DIR,
+        _command(), cwd=BASE_DIR,
         stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
     )
@@ -66,6 +86,6 @@ def stop():
 
 
 @atexit.register
-def _stop_at_exit():
+def stop_if_ours():
     if _is_ours():
         stop()

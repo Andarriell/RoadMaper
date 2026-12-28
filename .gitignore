@@ -9,6 +9,11 @@ userdata/
 __pycache__/
 *.pyc
 .venv/
+.venv-logiciel/
+
+# Logiciel Windows fabriqué par construire_logiciel.bat
+build/
+dist/
 
 # IDE et outils
 .idea/

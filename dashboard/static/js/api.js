@@ -11,7 +11,7 @@ export async function call(url, method = 'GET', payload) {
   try {
     response = await fetch(url, options);
   } catch {
-    throw new Error('Le dashboard ne répond plus. Relance demarrer.bat.');
+    throw new Error('Le dashboard ne répond plus. Relance streamdash.');
   }
   const data = await response.json().catch(() => ({}));
   if (data.login) location.href = '/connexion';

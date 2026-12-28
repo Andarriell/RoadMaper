@@ -4,7 +4,7 @@ import { syncClock } from './time.js';
 const boot = JSON.parse(document.getElementById('boot').textContent);
 
 export const catalog = boot.catalog;
-export const store = { settings: boot.settings, overlayKey: boot.overlay_key, state: null, viewed: null, online: true };
+export const store = { settings: boot.settings, overlayKey: boot.overlay_key, desktop: boot.desktop, state: null, viewed: null, online: true };
 
 const listeners = new Set();
 export function onChange(listener) { listeners.add(listener); }

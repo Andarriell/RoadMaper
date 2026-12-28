@@ -2,6 +2,7 @@ import { field, h, region } from '../dom.js';
 import { applyTheme } from '../theme.js';
 import { saveSettings, store } from '../store.js';
 import { loadAccounts, stopPolling, twitchPanel } from './accounts.js';
+import { importData } from './software.js';
 import { presetPicker } from './theme_editor.js';
 
 const STEPS = ['Twitch', 'Apparence', 'Premier jeu'];
@@ -27,7 +28,9 @@ async function show(step) {
   if (step === 0) {
     const panel = h('div', {}), foot = h('div', { class: 'row' }, next('Plus tard', 'quiet'));
     body.append(h('h1', {}, 'Relie ton compte Twitch'),
-      h('p', {}, 'Le bot pourra répondre dans ton chat, et ton dashboard suivra tout seul le jeu affiché sur ta chaîne.'), panel, foot);
+      h('p', {}, 'Le bot pourra répondre dans ton chat, et ton dashboard suivra tout seul le jeu affiché sur ta chaîne.'), panel, foot,
+      ...(store.desktop ? [h('p', { class: 'hint' }, 'Tu utilisais déjà streamdash dans ton navigateur ? ',
+        h('button', { class: 'link', type: 'button', onclick: importData }, 'Reprendre mes données'))] : []));
     const accounts = await loadAccounts();
     if (accounts?.twitch.connected) foot.replaceChildren(next());
     twitchPanel(panel, login => {

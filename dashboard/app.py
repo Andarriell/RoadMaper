@@ -18,7 +18,7 @@ from werkzeug.exceptions import HTTPException
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import config  # noqa: E402
-from dashboard import auth, routes_channel, routes_overlay, routes_runs, routes_settings  # noqa: E402
+from dashboard import auth, routes_channel, routes_desktop, routes_overlay, routes_runs, routes_settings  # noqa: E402
 from modules import private_store  # noqa: E402
 from modules import settings_manager as sm  # noqa: E402
 from modules.errors import UserError  # noqa: E402
@@ -53,7 +53,7 @@ def create_app() -> Flask:
     # doivent trier les clés.
     app.json.sort_keys = False
     app.jinja_env.policies["json.dumps_kwargs"] = {"sort_keys": False}
-    for module in (auth, routes_runs, routes_channel, routes_settings, routes_overlay):
+    for module in (auth, routes_runs, routes_channel, routes_settings, routes_overlay, routes_desktop):
         app.register_blueprint(module.bp)
 
     @app.context_processor
@@ -71,6 +71,7 @@ def create_app() -> Flask:
         return render_template("dashboard.html", boot={
             "settings": sm.load_settings(),
             "overlay_key": private_store.overlay_key(),
+            "desktop": config.DESKTOP,
             "catalog": {
                 "run_types": RUN_TYPES, "modules": MODULES, "presets": sm.PRESETS, "fonts": sm.FONTS,
                 "shapes": sm.SHAPES, "sections": sm.SECTIONS, "overlay_parts": sm.OVERLAY_PARTS,

@@ -2,6 +2,7 @@ import { field, h, region, toggle } from '../dom.js';
 import { attempt, call } from '../api.js';
 import { catalog, saveSettings, store } from '../store.js';
 import { loadAccounts, steamPanel, stopPolling, twitchPanel } from './accounts.js';
+import { software } from './software.js';
 import { dropDraft, themeEditor } from './theme_editor.js';
 
 const TABS = {
@@ -9,7 +10,7 @@ const TABS = {
   affichage: ['Affichage', sections],
   chat: ['Commandes du chat', chat],
   comptes: ['Comptes', accounts],
-  securite: ['Mot de passe', password],
+  ...(store.desktop ? { logiciel: ['Logiciel', software] } : { securite: ['Mot de passe', password] }),
 };
 
 let tab = null;

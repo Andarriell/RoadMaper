@@ -7,7 +7,7 @@ document.getElementById('route').append(
 const form = document.getElementById('form');
 const error = document.getElementById('error');
 
-form.addEventListener('submit', async event => {
+form?.addEventListener('submit', async event => {
   event.preventDefault();
   error.textContent = '';
   const setup = Boolean(form.dataset.setup);

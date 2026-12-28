@@ -26,6 +26,9 @@ load_dotenv(paths.ENV_FILE)
 
 DASHBOARD_PORT = int(os.getenv("DASHBOARD_PORT") or 5000)
 
+# Mis à True par logiciel.py quand le dashboard s'affiche dans sa propre fenêtre.
+DESKTOP = False
+
 _SECRET_NAMES = ("TWITCH_TOKEN", "DASHBOARD_PASSWORD", "STEAM_API_KEY")
 
 

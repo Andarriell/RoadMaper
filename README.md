@@ -32,6 +32,19 @@ fermer arrête aussi le bot.
 Twitch demande de déclarer une application pour connecter un bot. C'est gratuit,
 ça se fait une fois, et l'assistant donne les étapes.
 
+### En logiciel, sans navigateur (en cours d'essai)
+
+Double-clique sur **`construire_logiciel.bat`** : il fabrique
+`dist\streamdash\streamdash.exe`, qui affiche le dashboard dans sa propre fenêtre et
+marche sur un PC sans Python. Garde le dossier `streamdash` en entier.
+
+Le logiciel range ses données à part, dans `%APPDATA%\streamdash`. Pour y retrouver
+celles de la version navigateur : **Paramètres**, **Logiciel**, **Choisir le
+dossier**. N'utilise ensuite que l'une des deux versions, sinon le bot répondrait
+en double.
+
+Il n'est pas signé : Windows peut afficher un avertissement au premier lancement.
+
 ### Sous Linux et macOS, ou à la main
 
 ```bash
@@ -129,6 +142,7 @@ python -m pytest
 | Dossier | Rôle |
 |---|---|
 | `bot.py` | Commandes du chat |
+| `logiciel.py`, `streamdash.spec` | Fenêtre du logiciel Windows et sa fabrication |
 | `dashboard/` | Serveur Flask et interface (modules JavaScript, sans étape de build) |
 | `modules/run_model.py` | Types de run et champs modifiables |
 | `modules/settings_manager.py` | Thèmes, sections, commandes et leurs délais |

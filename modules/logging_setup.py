@@ -6,6 +6,7 @@ disque pour déboguer après coup, quand personne n'était devant l'écran.
 
 import logging
 import os
+import sys
 from logging.handlers import RotatingFileHandler
 
 _configured = False
@@ -41,9 +42,10 @@ def setup_logging(logs_dir: str, level: int = logging.INFO):
     root = logging.getLogger()
     root.setLevel(level)
 
-    console = logging.StreamHandler()
-    console.setFormatter(_RedactingFormatter("%(asctime)s %(message)s", datefmt="%H:%M:%S"))
-    root.addHandler(console)
+    if sys.stderr is not None:  # le logiciel n'a pas de console
+        console = logging.StreamHandler()
+        console.setFormatter(_RedactingFormatter("%(asctime)s %(message)s", datefmt="%H:%M:%S"))
+        root.addHandler(console)
 
     file_handler = RotatingFileHandler(
         os.path.join(logs_dir, "streambot.log"),
