@@ -13,7 +13,7 @@ from datetime import date
 from modules.errors import UserError
 from modules.file_lock import FileLock
 from modules.paths import GAMES_DIR, MAPPING_FILE, TRASH_DIR
-from modules.run_model import DATE_FORMAT, normalize, slugify
+from modules.run_model import DATE_FORMAT, normalize, reset_run, slugify
 from modules.storage import read_json, write_json
 
 logger = logging.getLogger(__name__)
@@ -88,14 +88,25 @@ def create_game(data: dict) -> str:
         n += 1
 
 
+def _trash_path(filename: str) -> str:
+    os.makedirs(TRASH_DIR, exist_ok=True)
+    return os.path.join(TRASH_DIR, f"{int(time.time() * 1000)}_{filename}")
+
+
+def reset_game(filename: str, **options):
+    """Remet la fiche à zéro, après en avoir gardé une copie dans la corbeille."""
+    with edit_game(filename, played=False) as data:
+        shutil.copy2(_path(filename), _trash_path(filename))
+        reset_run(data, **options)
+
+
 def delete_game(filename: str):
     """Déplace le run dans la corbeille : une suppression par erreur reste
     rattrapable à la main."""
     with game_lock(filename):
         if not os.path.exists(_path(filename)):
             raise UserError("Run introuvable.", 404)
-        os.makedirs(TRASH_DIR, exist_ok=True)
-        shutil.move(_path(filename), os.path.join(TRASH_DIR, f"{int(time.time())}_{filename}"))
+        shutil.move(_path(filename), _trash_path(filename))
     with mapping_lock():
         mapping = {k: v for k, v in load_mapping().items() if v != filename}
         write_json(MAPPING_FILE, mapping)

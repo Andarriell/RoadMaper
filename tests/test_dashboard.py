@@ -13,6 +13,7 @@ from dashboard import app as dashboard_app
 from dashboard import auth, bot_process
 from modules import game_manager, live_state, paths, private_store, twitch_api
 from modules.run_model import request_nightmare
+from modules.storage import read_json
 
 MOT_DE_PASSE = "été-1234"
 
@@ -119,6 +120,66 @@ def test_deuxieme_run_reprend_les_etapes(client, creer):
     assert r.json["file"] != source
     assert [s["name"] for s in copie["steps"]] == ["Manoir", "Jack Baker", "Fin"]
     assert copie["current_step"] == 0
+
+
+def test_une_installation_neuve_est_vide(client):
+    assert client.get("/api/games").json == []
+    state = client.get("/api/state").json
+    assert state["run"] is None and state["live"]["current"] is None
+    assert state["legacy"]["runs"] == [] and state["roadmap"]["games"] == []
+    assert not any(v for v in state["career"].values())
+
+
+def test_association_vers_une_fiche_absente(client):
+    """Le jeu doit quand même être proposé à l'ajout."""
+    game_manager.link_category("Bloodborne", "bloodborne.json")
+    live_state.on_category("Bloodborne")
+    assert client.get("/api/state").json["live"]["unknown_category"] == "Bloodborne"
+
+
+def test_remettre_une_fiche_a_zero(client, creer):
+    f, autre = creer(run_type="cent", collectibles=[{"label": "Boss", "total": 5}]), creer(game="Bloodborne")
+    live_state.set_current(f)
+    with game_manager.edit_game(f) as data:
+        data["current_step"] = 2
+        data["collectibles"]["boss"].update(current=3, current_name="Jack")
+        data["objectifs"] = [{"name": "Sauver Mia", "desc": "", "done": True}]
+        data["checklist"]["steam"] = {"label": "Succès", "items": [{"name": "Un", "desc": "", "done": True}]}
+        data["run"].update(status="termine", finished="01/01/2026")
+        data["nightmare"].update(active=True, by="alice")
+    avant = game_manager.load_game(f)
+    for cible in (f, autre):
+        client.post(f"/api/game/{cible}/death", json={"action": "increment"})
+
+    run = client.post(f"/api/game/{f}/reset", json={}).json["run"]
+    d = run["data"]
+    assert run["deaths"] == 0 and d["current_step"] == 0 and d["collectibles"]["boss"]["current"] == 0
+    assert d["run"]["status"] == "en_cours" and d["run"]["days"] == [] and d["nightmare"]["by"] is None
+    assert d["objectifs"] == [{"name": "Sauver Mia", "desc": "", "done": False}]
+    # Ce qui a été préparé reste, et les succès aussi tant qu'on ne le demande pas.
+    assert d["steps"] == avant["steps"] and d["collectibles"]["boss"]["total"] == 5
+    assert d["checklist"]["steam"]["items"][0]["done"] is True
+    with open(paths.DEATH_COUNT_FILE) as obs:
+        assert obs.read() == "0"
+    assert client.get(f"/api/state?run={autre}").json["run"]["deaths"] == 1
+
+    [copie] = os.listdir(paths.TRASH_DIR)
+    assert read_json(os.path.join(paths.TRASH_DIR, copie))["current_step"] == 2
+    d = client.post(f"/api/game/{f}/reset", json={"achievements": True}).json["run"]["data"]
+    assert d["checklist"]["steam"]["items"][0]["done"] is False
+    assert len(os.listdir(paths.TRASH_DIR)) == 2
+    assert client.post("/api/game/absent.json/reset", json={}).status_code == 404
+
+
+def test_la_remise_a_zero_garde_le_record_sauf_demande(client, creer):
+    f = creer(run_type="speedrun")
+    for action in ("start", "split", "split", "split", "reset", "start"):
+        client.post(f"/api/game/{f}/chrono", json={"action": action})
+    c = client.post(f"/api/game/{f}/reset", json={}).json["run"]["data"]
+    assert c["chrono"]["state"] == "idle" and c["attempts"]["count"] == 0
+    assert c["chrono"]["best"] and len(c["chrono"]["golds"]) == 3
+    c = client.post(f"/api/game/{f}/reset", json={"record": True}).json["run"]["data"]
+    assert c["chrono"]["best"] is None and c["chrono"]["golds"] == []
 
 
 def test_morts_et_suppression(client, creer):

@@ -108,8 +108,14 @@ message. Donne-leur alors le même délai et les mêmes droits des deux côtés.
 Tout ce qui t'appartient est dans `userdata/` : copie ce dossier pour le
 sauvegarder. Git l'ignore, donc une mise à jour ne l'écrase pas et rien n'est
 publié. Il contient aussi l'accès à ton compte Twitch, et `.env` tes mots de
-passe : ne les partage pas et ne les montre pas en stream. Un run supprimé reste
-dans `userdata/corbeille/`.
+passe : ne les partage pas et ne les montre pas en stream.
+
+Pour donner le bot à quelqu'un, envoie le lien de cette page, jamais ton dossier.
+Le projet ne contient aucune fiche : chaque personne part d'une bibliothèque vide.
+
+**Remettre la fiche à zéro**, sur la page En direct, efface la progression et les
+morts d'un run mais garde tes étapes et tes compteurs. Une fiche remise à zéro ou
+supprimée laisse une copie dans `userdata/corbeille/`.
 
 Le dashboard n'est accessible que depuis ton PC.
 

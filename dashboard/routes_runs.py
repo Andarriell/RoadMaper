@@ -181,6 +181,14 @@ def api_finish(filename):
     return jsonify({"legacy": entry, "run": run_view(filename)})
 
 
+@bp.post("/api/game/<filename>/reset")
+def api_reset(filename):
+    p = body()
+    game_manager.reset_game(filename, achievements=bool(p.get("achievements")), record=bool(p.get("record")))
+    deaths.reset(filename)
+    return jsonify({"run": run_view(filename)})
+
+
 @bp.delete("/api/game/<filename>")
 def api_delete(filename):
     was_live = live_state.current_file() == filename

@@ -307,6 +307,28 @@ def nightmare_on(data: dict) -> bool:
     return data["nightmare"]["active"] and data["run"]["status"] == "en_cours"
 
 
+def reset_run(data: dict, *, achievements: bool = False, record: bool = False):
+    """Ramène la progression au départ, sans toucher à ce que le streamer a
+    préparé : étapes, compteurs, objectifs, jaquette, affichage. Les succès et le
+    record restent, sauf demande : les uns viennent de Steam, l'autre ne se
+    retrouve pas."""
+    data["run"].update(status="en_cours", created=date.today().strftime(DATE_FORMAT), finished=None, days=[])
+    data["current_step"] = 0
+    for counter in data["collectibles"].values():
+        counter["current"] = 0
+        counter.pop("current_name", None)
+    for item in data["objectifs"]:
+        item["done"] = False
+    if achievements:
+        for checklist in data["checklist"].values():
+            for item in checklist.get("items", []):
+                item["done"] = False
+    data["attempts"] = {"count": 0, "best_step": 0}
+    data["nightmare"] = {"active": False, "by": None}
+    kept = {} if record else {key: data["chrono"][key] for key in ("best", "golds")}
+    data["chrono"] = {**empty_chrono(), **kept}
+
+
 def new_attempt(data: dict):
     """Repart du début en gardant la meilleure progression atteinte."""
     a = data["attempts"]

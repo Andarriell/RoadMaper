@@ -67,7 +67,11 @@ def on_category(category: str) -> bool:
 def unknown_category() -> str | None:
     """Jeu affiché sur Twitch qui n'a encore aucun run, pour proposer de l'ajouter."""
     category = load()["category"]
-    if not category or category in NOT_A_GAME or category in game_manager.load_mapping():
+    if not category or category in NOT_A_GAME:
+        return None
+    # Une association vers une fiche absente ne compte pas : sans ce contrôle, le
+    # jeu ne serait ni chargé, ni proposé à l'ajout.
+    if game_manager.load_game(game_manager.load_mapping().get(category)):
         return None
     return category
 

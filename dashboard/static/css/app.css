@@ -139,6 +139,9 @@ input[type=number] { font-variant-numeric: tabular-nums; }
 .cover { display: block; flex: none; width: 72px; aspect-ratio: 3 / 4; object-fit: cover; border-radius: var(--radius); background: var(--line); }
 .cover.blank { display: grid; place-items: center; font: 600 2rem/1 var(--font-title); color: var(--muted); }
 
+.picker { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin-bottom: 20px; }
+.picker label { font-weight: 600; }
+.picker select { width: min(460px, 100%); }
 .notice { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; padding: 14px 18px; margin-bottom: 20px; border-left: 5px solid var(--accent); background: var(--panel); }
 .empty { max-width: 640px; padding: 40px 0; display: grid; gap: 18px; }
 
@@ -223,14 +226,15 @@ input.inline:hover, input.inline:focus { border-color: var(--line-strong); color
 
 /* ── Jeux ──────────────────────────────────────────────────────────────── */
 .game { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 24px; padding: 22px 0; border-top: 1px solid var(--line); }
-.game > .cover { width: 96px; }
-.runs > li { display: grid; grid-template-columns: minmax(120px, 1.1fr) minmax(120px, 2fr) minmax(150px, 1.4fr) 160px; align-items: center; gap: 8px 24px; padding: 8px 12px; margin: 0 -12px; border-radius: var(--radius); }
+.game .cover { width: 96px; }
+.game-cover { align-self: start; }
+.runs > li { display: grid; grid-template-columns: minmax(120px, 1.1fr) minmax(120px, 2fr) minmax(150px, 1.2fr) 272px; align-items: center; gap: 8px 24px; padding: 8px 12px; margin: 0 -12px; border-radius: var(--radius); }
 .runs > li.live { background: var(--panel); }
 .run-name { color: var(--text); font-weight: 600; text-decoration: none; }
 .run-name:hover { text-decoration: underline; }
 .run-name small { display: block; font-weight: 400; }
 .run-facts { color: var(--muted); font-size: 0.9375rem; }
-.run-action { text-align: right; }
+.run-action { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px 14px; }
 .on-air { font-weight: 600; color: var(--accent); }
 .finished { font-size: 0.9375rem; color: var(--success); }
 
@@ -357,7 +361,8 @@ td input[type=number] { width: 84px; min-height: 34px; }
   .hero-route { padding: 4px 16px 12px 8px; }
   .route { --node: 10px; }
   .game { grid-template-columns: 56px minmax(0, 1fr); gap: 16px; }
-  .game > .cover { width: 56px; }
+  .game .cover { width: 56px; }
+  .run-action { grid-column: 1 / -1; grid-row: auto; justify-content: flex-start; }
   .settings { grid-template-columns: minmax(0, 1fr); }
   .side-tabs { flex-flow: row wrap; position: static; }
   .side-tabs a { border-left: 0; border-bottom: 3px solid var(--line); }

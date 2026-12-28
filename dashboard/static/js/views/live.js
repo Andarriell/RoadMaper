@@ -7,10 +7,12 @@ import { chronoElapsed, drawTime, formatDelta, formatMs, formatTimer } from '../
 let zones = null;
 let frame = 0;
 let filter = 'tout';
+let sheets = [];
+let byKeyboard = false;
 
 export function enter(main) {
-  zones = Object.fromEntries(['notice', 'hero', 'left', 'right'].map(k => [k, h('div', { class: `zone-${k}` })]));
-  main.append(zones.notice, zones.hero, h('div', { class: 'below' }, zones.left, zones.right));
+  zones = Object.fromEntries(['picker', 'notice', 'hero', 'left', 'right'].map(k => [k, h('div', { class: `zone-${k}` })]));
+  main.append(zones.picker, zones.notice, zones.hero, h('div', { class: 'below' }, zones.left, zones.right));
   // Après un clic à la souris, le bouton rend le focus : sinon Espace le
   // déclencherait de nouveau (« Annuler la dernière »…) au lieu de valider l'étape.
   // Au clavier, detail vaut 0 et le focus reste en place.
@@ -18,6 +20,16 @@ export function enter(main) {
   document.addEventListener('keydown', shortcuts);
   tick();
   draw();
+  loadSheets();
+}
+
+async function loadSheets() {
+  sheets = await call('/api/games').catch(() => sheets);
+  draw();
+  // Changer de fiche reconstruit la page : au clavier, on rend le focus à la
+  // liste pour pouvoir continuer à la parcourir.
+  if (byKeyboard) zones?.picker.querySelector('select')?.focus();
+  byKeyboard = false;
 }
 
 export function leave() {
@@ -30,12 +42,27 @@ export function draw(force = false) {
   if (!zones || !store.state) return;
   const { run, live, timer } = store.state;
   const show = store.settings.sections;
+  region(zones.picker, [sheets, run?.file, live.current], () => picker(run, live), force);
   region(zones.notice, [run?.file, live], () => notice(run, live), force);
   region(zones.hero, [run, timer, show.deaths], () => run ? hero(run, timer) : empty(live), force);
   region(zones.left, [run?.file, run?.data.steps, run?.data.current_step, run?.data.modules, run?.data.checklist,
     run?.data.chrono.splits, run?.data.chrono.best, run?.data.chrono.state, filter], () => run && [steps(run.data), checklist(run.data)], force);
   region(zones.right, [run?.file, run?.data.collectibles, run?.data.modules, run?.data.objectifs, run?.data.run, show],
     () => run && [counters(run.data), show.objectifs && objectifs(run.data), about(run)], force);
+}
+
+// ── Choix de la fiche ───────────────────────────────────────────────────────
+
+function picker(run, live) {
+  if (!sheets.some(s => s.file !== run?.file)) return null;
+  const select = h('select', {
+    id: 'fiche', onkeydown: () => { byKeyboard = true; }, onpointerdown: () => { byKeyboard = false; },
+    onchange: e => { location.hash = e.target.value === live.current ? '#direct' : `#direct/${e.target.value}`; },
+  },
+  !run && h('option', { value: '', selected: true, disabled: true }, 'Choisis une fiche'),
+  [...sheets].sort((a, b) => a.game.localeCompare(b.game, 'fr')).map(s => h('option', { value: s.file, selected: s.file === run?.file },
+    `${s.game}, ${s.run.name}${s.file === live.current ? ' (en direct)' : ''}`)));
+  return h('div', { class: 'picker' }, h('label', { htmlFor: 'fiche' }, 'Fiche affichée'), select);
 }
 
 // ── Bandeaux d'information ──────────────────────────────────────────────────
@@ -327,7 +354,26 @@ function about(run) {
       done ? h('button', { class: 'btn', type: 'button', onclick: () => update('run.status', 'en_cours', 'Run repris') }, 'Reprendre ce run')
         : h('button', { class: 'btn', type: 'button', onclick: () => finish(run) }, 'Terminer le run'),
       h('button', { class: 'btn quiet', type: 'button', onclick: () => editRun(run) }, 'Modifier'),
-      h('a', { class: 'btn quiet', href: '#jeux' }, 'Changer de run')));
+      h('button', { class: 'link', type: 'button', onclick: () => resetSheet(run) }, 'Remettre la fiche à zéro')));
+}
+
+function resetSheet(run) {
+  const d = run.data, best = d.chrono.best, options = {};
+  const unlocked = Object.values(d.checklist).flatMap(l => l.items).filter(i => i.done).length;
+  const option = (key, label, hint) => toggle(label, false, v => { options[key] = v; }, hint);
+  openDialog('Remettre la fiche à zéro ?', close => h('form', {
+    onsubmit: async e => {
+      e.preventDefault();
+      if (await runAction('reset', options, 'Fiche remise à zéro')) close();
+    },
+  },
+  h('p', {}, `${d.game}, ${d.run.name} repart du début : étapes, compteurs, objectifs cochés, essais, et les morts (${run.deaths}).`),
+  h('p', { class: 'hint' }, 'Tes listes et tes réglages restent, l’historique de ta chaîne aussi. Une copie de la fiche, sans les morts, part dans userdata/corbeille.'),
+  unlocked > 0 && option('achievements', `Décocher aussi les succès débloqués (${unlocked})`, d.steam_appid && '« Actualiser depuis Steam » les recoche.'),
+  best && option('record', `Effacer aussi le record (${formatMs(best.total)}) et les meilleurs temps`),
+  h('div', { class: 'row end' },
+    h('button', { class: 'btn', type: 'button', onclick: close }, 'Annuler'),
+    h('button', { class: 'btn danger', type: 'submit' }, 'Remettre à zéro'))));
 }
 
 function finish(run) {

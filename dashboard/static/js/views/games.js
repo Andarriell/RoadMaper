@@ -39,12 +39,16 @@ function render() {
   const liveFirst = runs => runs.some(r => r.live) ? 0 : 1;
   return [...byGame.entries()].sort((a, b) => liveFirst(a[1]) - liveFirst(b[1]) || a[0].localeCompare(b[0], 'fr')).map(([game, runs]) =>
     h('section', { class: 'game' },
-      cover(runs.find(r => r.cover) || {}) || h('div', { class: 'cover blank', 'aria-hidden': 'true' }, game[0]),
+      // Même destination que « Voir la fiche » : hors du parcours au clavier.
+      h('a', { class: 'game-cover', href: sheetLink(runs.find(r => r.live) || runs[0]), tabIndex: -1, 'aria-hidden': 'true' },
+        cover(runs.find(r => r.cover) || {}) || h('div', { class: 'cover blank' }, game[0])),
       h('div', { class: 'game-body' },
         h('div', { class: 'section-head' }, h('h2', {}, game),
           h('a', { class: 'btn small quiet', href: `#ajouter/${encodeURIComponent(game)}` }, 'Nouveau run')),
         h('ul', { class: 'runs' }, runs.map(runRow)))));
 }
+
+const sheetLink = r => r.live ? '#direct' : `#direct/${r.file}`;
 
 function runRow(r) {
   const facts = [
@@ -53,7 +57,7 @@ function runRow(r) {
     r.modules.attempts && `${r.attempts} ${r.attempts > 1 ? 'essais' : 'essai'}`,
   ].filter(Boolean).join(', ');
   return h('li', { class: r.live ? 'live' : '' },
-    h('a', { class: 'run-name', href: r.live ? '#direct' : `#direct/${r.file}` }, r.run.name,
+    h('a', { class: 'run-name', href: sheetLink(r) }, r.run.name,
       r.run.name !== catalog.run_types[r.run.type].label && r.run.type !== 'libre' && h('small', {}, catalog.run_types[r.run.type].label)),
     h('div', { class: 'run-route' }, r.modules.steps && r.steps.length
       ? route(r.steps, r.current_step, { small: true })
@@ -61,7 +65,8 @@ function runRow(r) {
     h('p', { class: 'run-facts' }, facts),
     h('div', { class: 'run-action' }, r.live ? h('span', { class: 'on-air' }, 'En direct')
       : r.run.status === 'termine' ? h('span', { class: 'finished' }, `Terminé le ${r.run.finished}`)
-        : h('button', { class: 'btn small', type: 'button', onclick: async () => { await goLive(r.file); draw(); } }, 'Passer en direct')));
+        : h('button', { class: 'btn small', type: 'button', onclick: async () => { await goLive(r.file); draw(); } }, 'Passer en direct'),
+    h('a', { class: 'btn small', href: sheetLink(r), 'aria-label': `Voir la fiche ${r.game}, ${r.run.name}` }, 'Voir la fiche')));
 }
 
 function group(runs) {
