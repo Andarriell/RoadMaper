@@ -49,8 +49,8 @@ Il n'est pas signé : Windows peut afficher un avertissement au premier lancemen
 ### Sous Linux et macOS, ou à la main
 
 ```bash
-git clone https://github.com/Andarriell/streamdash.git
-cd streamdash
+git clone https://github.com/Andarriell/RoadMaper.git
+cd RoadMaper
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 python start.py            # dashboard, navigateur et bot
