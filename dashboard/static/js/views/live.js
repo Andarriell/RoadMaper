@@ -239,6 +239,24 @@ export function textToSteps(text) {
   });
 }
 
+// Le texte ne dit pas quelle ligne était quelle étape : on la reconnaît à son
+// nom, sinon (renommée) à sa place. Sans ça, l'étape en cours se décale et les
+// noms de boss différents du nom de l'étape disparaissent.
+function matchSteps(list, old) {
+  const free = new Set(old);
+  const pair = (step, known) => {
+    free.delete(known);
+    step.id = known.id;
+    if (known.boss && known.boss !== known.name) step.boss = known.boss;
+  };
+  for (const step of list) {
+    const known = [...free].find(o => o.name === step.name);
+    if (known) pair(step, known);
+  }
+  list.forEach((step, i) => { if (!step.id && free.has(old[i])) pair(step, old[i]); });
+  return list;
+}
+
 export const STEPS_HINT = 'Une étape par ligne. Commence par ! pour un boss et par > pour la fin. Ajoute une description après une barre | si tu veux.';
 
 function editSteps(d) {
@@ -246,7 +264,7 @@ function editSteps(d) {
   openDialog('Étapes du parcours', close => h('form', {
     onsubmit: async e => {
       e.preventDefault();
-      if (await update('steps', textToSteps(area.value), 'Étapes enregistrées')) close();
+      if (await update('steps', matchSteps(textToSteps(area.value), d.steps), 'Étapes enregistrées')) close();
     },
   }, field('Étapes', area, STEPS_HINT), saveRow(close)));
 }

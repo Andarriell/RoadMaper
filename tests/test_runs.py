@@ -52,6 +52,68 @@ def test_progression_selon_le_run():
     assert progress(new_run("Jeu", "libre"))["pct"] == 0
 
 
+# ── Modifier le parcours sans perdre sa place ────────────────────────────────
+
+def parcours(position, noms="ABCD"):
+    data = new_run("Jeu", "defi", steps=[{"name": n} for n in noms])
+    data["current_step"] = data["attempts"]["best_step"] = position
+    return data
+
+
+def ranger(data, noms):
+    """Enregistre le parcours dans cet ordre, comme le fait le dashboard : une
+    étape connue garde son identifiant, les autres sont nouvelles."""
+    connues = {s["name"]: s for s in data["steps"]}
+    update_field(data, "steps", [connues.get(n, {"name": n}) for n in noms])
+    assert [s["name"] for s in data["steps"]] == list(noms)
+    assert len({s["id"] for s in data["steps"]}) == len(noms)
+    assert data["attempts"]["best_step"] == data["current_step"]
+    return data["steps"][data["current_step"]]["name"] if data["current_step"] < len(noms) else "terminé"
+
+
+@pytest.mark.parametrize("position, noms, attendu", [
+    (2, "XABCD", "C"),        # ajoutée avant
+    (2, "ABXCD", "C"),        # ajoutée juste avant
+    (2, "ABCXD", "C"),        # ajoutée après
+    (2, "BCD", "C"),          # supprimée avant
+    (2, "ABC", "C"),          # supprimée après
+    (2, "ABD", "D"),          # l'étape en cours supprimée : la suivante prend la place
+    (3, "ABC", "terminé"),    # la dernière, en cours, supprimée
+    (2, "CABD", "C"),         # l'étape en cours déplacée
+    (2, "BCAD", "C"),         # une étape déplacée par-dessus celle en cours
+    (0, "XABCD", "X"),        # rien de franchi : on reste au début
+    (0, "BACD", "B"),
+    (4, "ABCDX", "X"),        # parcours terminé, on ajoute la suite
+    (4, "XABCD", "terminé"),
+    (4, "DABC", "terminé"),
+    (2, "XYZ", "X"),          # tout remplacé
+    (2, "", "terminé"),
+])
+def test_l_etape_en_cours_suit_son_etape(position, noms, attendu):
+    assert ranger(parcours(position), noms) == attendu
+
+
+def test_premiere_etape_d_un_parcours_vide():
+    assert ranger(parcours(0, ""), "A") == "A"
+
+
+def test_renommer_l_etape_en_cours_ne_la_quitte_pas():
+    data = parcours(1)
+    update_field(data, "steps", [{**s, "name": "Renommée"} if s["name"] == "B" else s for s in data["steps"]])
+    assert data["steps"][data["current_step"]]["name"] == "Renommée"
+
+
+def test_identifiants_d_etape_jamais_en_double():
+    """Une liste envoyée à la main ne doit pas rendre deux étapes confondables."""
+    data = parcours(0)
+    for ids in ([1, 1, 1], [99, None, True], ["1", [1], {}]):
+        update_field(data, "steps", [{"id": i, "name": "A"} for i in ids])
+        assert len({s["id"] for s in data["steps"]}) == 3
+    for ids in ([None, None], [2, 2], ["a", 1]):
+        ancien = normalize({"game": "Jeu", "steps": [{"id": i, "name": "A", "type": "story"} for i in ids]})
+        assert [s["id"] for s in ancien["steps"]] == [1, 2]
+
+
 # ── Fichiers ─────────────────────────────────────────────────────────────────
 
 @pytest.mark.parametrize("name", ["../config.json", "..\\x.json", "a/b.json", "x.txt", "", None, "A.json"])
@@ -193,6 +255,29 @@ def test_changer_le_parcours_garde_le_record_global():
     update_field(data, "steps", [{"name": "A"}, {"name": "Z"}])
     assert data["chrono"]["best"]["total"] == 3000
     assert data["chrono"]["golds"] == [] and data["chrono"]["best"]["splits"] == []
+
+
+@pytest.mark.parametrize("modifier, gardes", [
+    (lambda a, b: [{**a, "name": "Z"}, b], True),
+    (lambda a, b: [a, b, {"name": "C"}], True),
+    (lambda a, b: [b, a], False),
+    (lambda a, b: [a], False),
+    (lambda a, b: [a, {"name": "C"}, b], False),
+])
+def test_les_temps_restent_tant_qu_aucune_etape_n_est_decalee(modifier, gardes):
+    data = speedrun()
+    jouer(data, ("start", 0), ("split", 1000), ("split", 3000), ("reset", 0))
+    update_field(data, "steps", modifier(*data["steps"]))
+    c = data["chrono"]
+    assert c["best"]["total"] == 3000
+    assert (c["golds"], c["best"]["splits"]) == (([1000, 2000], [1000, 3000]) if gardes else ([], []))
+
+
+def test_parcours_verrouille_pendant_le_chrono():
+    data = speedrun()
+    jouer(data, ("start", 0))
+    with pytest.raises(UserError):
+        update_field(data, "steps", data["steps"])
 
 
 # ── Fin de run ───────────────────────────────────────────────────────────────

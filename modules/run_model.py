@@ -88,6 +88,10 @@ def normalize(data: dict) -> dict:
     for key, default in (("objectifs", []), ("steps", []), ("collectibles", {}), ("checklist", {})):
         if not isinstance(data.get(key), type(default)):
             data[key] = default
+    ids = [s.get("id") for s in data["steps"]]
+    if not all(_is_int(i) for i in ids) or len(set(ids)) < len(ids):
+        for i, s in enumerate(data["steps"], 1):
+            s["id"] = i
     step = data.get("current_step")
     data["current_step"] = clamp(step, 0, len(data["steps"])) if _is_int(step) else 0
     data["chrono"] = {**empty_chrono(), **(data.get("chrono") or {})}
@@ -159,18 +163,25 @@ def slugify(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", "_", text).strip("_")[:40]
 
 
-def clean_steps(value) -> list[dict]:
+def clean_steps(value, known=()) -> list[dict]:
+    """``known`` : identifiants des étapes déjà dans le run. Une étape garde le
+    sien quand on la renomme ou la déplace ; toute autre en reçoit un nouveau."""
     if not isinstance(value, list) or len(value) > MAX_ITEMS:
         raise UserError("Liste d'étapes invalide.")
-    steps = []
-    for i, s in enumerate(value, 1):
+    steps, free, last_id = [], set(known), max(known, default=0)
+    for s in value:
         if not isinstance(s, dict):
             raise UserError("Liste d'étapes invalide.")
         kind = s.get("type", "story")
         if kind not in STEP_TYPES:
             raise UserError("Type d'étape inconnu.")
+        step_id = s.get("id")
+        if _is_int(step_id) and step_id in free:
+            free.remove(step_id)
+        else:
+            step_id = last_id = last_id + 1
         step = {
-            "id": i,
+            "id": step_id,
             "name": _text(s.get("name"), "Le nom de l'étape", 100),
             "type": kind,
             "description": _text(s.get("description", ""), "La description", 300, required=False),
@@ -179,6 +190,34 @@ def clean_steps(value) -> list[dict]:
             step["boss"] = _text(s.get("boss") or step["name"], "Le nom du boss", 100)
         steps.append(step)
     return steps
+
+
+def _replace_steps(data: dict, steps: list[dict]):
+    """Installe un nouveau parcours sans perdre la place du streamer : l'étape
+    en cours et la plus lointaine atteinte suivent leur étape, pas leur numéro."""
+    before, after = [s["id"] for s in data["steps"]], [s["id"] for s in steps]
+    data["steps"] = steps
+    data["current_step"] = _follow(data["current_step"], before, after)
+    data["attempts"]["best_step"] = _follow(data["attempts"]["best_step"], before, after)
+    if after[:len(before)] != before:
+        # Les temps sont rangés par numéro d'étape : ils ne correspondent plus.
+        # Renommer ou ajouter à la fin ne décale rien, et le record global
+        # reste valable dans tous les cas.
+        data["chrono"].update(golds=[], splits=[], state="idle", elapsed=0, undo=None)
+        if data["chrono"]["best"]:
+            data["chrono"]["best"]["splits"] = []
+
+
+def _follow(position: int, before: list[int], after: list[int]) -> int:
+    """Nouvelle position d'une étape. Si elle a été supprimée, c'est la suivante
+    encore présente ; s'il n'y en a pas, tout ce qui restait a été franchi."""
+    if position == 0:
+        return 0  # run pas commencé : une étape ajoutée en tête n'est pas déjà franchie
+    places = {step_id: i for i, step_id in enumerate(after)}
+    ahead = [places[step_id] for step_id in before[position:] if step_id in places]
+    if ahead:
+        return ahead[0]
+    return max((places[step_id] for step_id in before if step_id in places), default=-1) + 1
 
 
 def clean_items(value) -> list[dict]:
@@ -222,16 +261,7 @@ def update_field(data: dict, field: str, value):
         case ["steps"]:
             if data["chrono"]["state"] in ("running", "paused"):
                 raise UserError("Remets le chrono à zéro avant de modifier les étapes.")
-            before = [s.get("name") for s in data["steps"]]
-            data["steps"] = clean_steps(value)
-            data["current_step"] = min(data["current_step"], len(data["steps"]))
-            data["attempts"]["best_step"] = min(data["attempts"]["best_step"], len(data["steps"]))
-            if [s["name"] for s in data["steps"]] != before:
-                # Les temps par étape ne correspondent plus au nouveau parcours ;
-                # le record global, lui, reste valable.
-                data["chrono"].update(golds=[], splits=[], state="idle", elapsed=0, undo=None)
-                if data["chrono"]["best"]:
-                    data["chrono"]["best"]["splits"] = []
+            _replace_steps(data, clean_steps(value, known=[s["id"] for s in data["steps"]]))
             return data["steps"]
         case ["objectifs"]:
             data["objectifs"] = clean_items(value)
