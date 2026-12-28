@@ -63,11 +63,21 @@ class StreamBot(commands.Bot):
         self.timer.resume_if_needed()
         # event_ready est rappelé à chaque reconnexion : ne pas empiler les tâches.
         if not self._tasks:
-            self._tasks = [asyncio.create_task(self._heartbeat()), asyncio.create_task(self._watch_category())]
+            self._tasks = [asyncio.create_task(self._signal_presence()), asyncio.create_task(self._watch_category())]
 
-    async def _heartbeat(self):
+    async def event_error(self, error: Exception, data: str | None = None):
+        # twitchio l'écrit dans la console, qui n'existe pas quand le dashboard
+        # lance le bot : l'erreur passerait inaperçue.
+        logger.error("⚠️ Erreur inattendue du bot", exc_info=error)
+
+    # Ne pas l'appeler _heartbeat : twitchio range un nombre sous ce nom.
+    async def _signal_presence(self):
+        """Dit au dashboard que le bot est là, et s'il est relié au chat."""
         while True:
-            live_state.bot_heartbeat(connected=self._connection.is_alive, login=self.nick)
+            try:
+                live_state.bot_heartbeat(connected=self._connection.is_alive, login=self.nick)
+            except OSError as e:
+                logger.warning(f"⚠️ État du bot non enregistré : {e}")
             await asyncio.sleep(live_state.HEARTBEAT_SECONDS)
 
     async def _watch_category(self):

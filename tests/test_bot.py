@@ -46,6 +46,43 @@ def test_toutes_les_commandes_sont_decrites(chat):
     assert set(chat.bot.commands) - set(bot_module.COUNTER_SHORTCUTS) == set(COMMANDS)
 
 
+def test_aucune_methode_nest_ecrasee_par_twitchio(chat):
+    # twitchio garde ses réglages sur le même objet : un nom en commun remplace
+    # la méthode sans prévenir.
+    methodes = {n for n in vars(bot_module.StreamBot) if not n.startswith("__")}
+    assert not methodes & set(vars(chat.bot))
+
+
+def test_une_fois_connecte_le_dashboard_le_sait(chat, creer, monkeypatch):
+    fiche = creer()
+    game_manager.activate(fiche)
+    monkeypatch.setattr(bot_module.twitch_api, "channel_category", lambda chaine: "Resident Evil 7")
+    monkeypatch.setattr(bot_module.twitch_api, "access_token", lambda: "jeton-neuf")
+    monkeypatch.setattr(chat.bot._connection, "_websocket", types.SimpleNamespace(closed=False))
+
+    async def demarrage():
+        await chat.bot.event_ready()
+        for _ in range(100):
+            if live_state.bot_status()["connected"] and chat.bot._connection._token == "jeton-neuf":
+                break
+            await asyncio.sleep(0.02)
+        encore_la = [not t.done() for t in chat.bot._tasks]
+        for t in chat.bot._tasks:
+            t.cancel()
+        return encore_la
+
+    assert asyncio.run(demarrage()) == [True, True]
+    etat = live_state.bot_status()
+    assert etat["connected"] and etat["login"] == "robot"
+    assert live_state.load()["category"] == "Resident Evil 7"
+    assert live_state.current_file() == fiche
+
+
+def test_une_erreur_du_bot_arrive_dans_le_journal(chat, caplog):
+    asyncio.run(chat.bot.event_error(TypeError("panne")))
+    assert "panne" in caplog.text
+
+
 def test_un_viewer_ne_peut_rien_modifier(chat, creer):
     f = creer(run_type="cent", collectibles=[{"label": "Boss", "total": 5}])
     live_state.set_current(f)
