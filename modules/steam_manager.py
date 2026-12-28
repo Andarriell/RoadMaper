@@ -1,13 +1,14 @@
 """
 Import Steam : récupère la bibliothèque du streamer et les succès d'un jeu
-donné pour générer automatiquement une fiche (mêmes modules 'checklist' /
-'objectifs' que les fiches existantes, rien de spécifique à Steam côté
-rendu — voir modules/run_formatter.py et dashboard.html).
+donné pour générer automatiquement une fiche (module « checklist »,
+sans rien de spécifique à Steam côté affichage).
 """
 
 import logging
 
 import requests
+
+from modules.errors import UserError
 
 logger = logging.getLogger(__name__)
 
@@ -15,8 +16,11 @@ API_TIMEOUT = 10
 BASE_URL = "https://api.steampowered.com"
 
 
-class SteamAPIError(Exception):
+class SteamAPIError(UserError):
     """Erreur réseau ou réponse inattendue de l'API Steam."""
+
+    def __init__(self, message: str, status: int = 502):
+        super().__init__(message, status)
 
 
 def get_owned_games(api_key: str, steam_id: str) -> list[dict]:
@@ -34,7 +38,7 @@ def get_owned_games(api_key: str, steam_id: str) -> list[dict]:
         resp = requests.get(url, params=params, timeout=API_TIMEOUT)
         resp.raise_for_status()
     except requests.RequestException as e:
-        logger.warning(f"⚠️ Erreur réseau lors de la lecture de la bibliothèque Steam : {e}")
+        logger.warning(f"⚠️ Erreur réseau lors de la lecture de la bibliothèque Steam : {type(e).__name__}")
         raise SteamAPIError("Impossible de contacter l'API Steam.") from e
 
     games = resp.json().get("response", {}).get("games", [])
@@ -80,7 +84,7 @@ def get_game_achievements(api_key: str, steam_id: str, appid: int) -> list[dict]
         )
         resp.raise_for_status()
     except requests.RequestException as e:
-        logger.warning(f"⚠️ Erreur réseau lors de la lecture du schéma Steam (appid {appid}) : {e}")
+        logger.warning(f"⚠️ Erreur réseau lors de la lecture du schéma Steam (appid {appid}) : {type(e).__name__}")
         raise SteamAPIError("Impossible de contacter l'API Steam.") from e
 
     schema = (
@@ -100,7 +104,7 @@ def get_game_achievements(api_key: str, steam_id: str, appid: int) -> list[dict]
             timeout=API_TIMEOUT,
         )
     except requests.RequestException as e:
-        logger.warning(f"⚠️ Erreur réseau lors de la lecture des succès Steam (appid {appid}) : {e}")
+        logger.warning(f"⚠️ Erreur réseau lors de la lecture des succès Steam (appid {appid}) : {type(e).__name__}")
         raise SteamAPIError("Impossible de contacter l'API Steam.") from e
 
     # Steam renvoie un 403 (pas d'erreur réseau) quand le jeu n'est pas
@@ -109,7 +113,8 @@ def get_game_achievements(api_key: str, steam_id: str, appid: int) -> list[dict]
     if resp.status_code == 403:
         logger.warning(f"⚠️ Accès refusé par Steam pour l'appid {appid} (403).")
         raise SteamAPIError("Accès refusé par Steam — le jeu n'est probablement pas possédé sur ce compte, ou le profil est privé pour ce jeu.")
-    resp.raise_for_status()
+    if resp.status_code >= 500:
+        raise SteamAPIError("Steam a un problème en ce moment, réessaie plus tard.")
 
     playerstats = resp.json().get("playerstats", {})
     if not playerstats.get("success"):

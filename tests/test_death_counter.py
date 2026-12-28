@@ -1,21 +1,17 @@
 import json
+import os
 
-import pytest
-
+from modules import live_state, paths
 from modules import death_counter
 from modules.death_counter import DeathCounter
 
 
-@pytest.fixture
-def fichiers(tmp_path, monkeypatch):
-    """Redirige l'état et l'affichage OBS vers un dossier temporaire."""
-    state, display = tmp_path / "state.json", tmp_path / "death_count.txt"
-    monkeypatch.setattr(death_counter, "_STATE_FILE", str(state))
-    monkeypatch.setattr(death_counter, "DEATH_COUNT_FILE", str(display))
-    return state, display
+def affiche():
+    with open(paths.DEATH_COUNT_FILE) as f:
+        return f.read()
 
 
-def test_deux_instances_voient_le_meme_total(fichiers):
+def test_deux_instances_voient_le_meme_total():
     """Le bot et le dashboard ont chacun leur DeathCounter : une mort ajoutée
     par l'un doit être visible chez l'autre sans qu'il ait à écrire."""
     bot, dashboard = DeathCounter(), DeathCounter()
@@ -28,28 +24,44 @@ def test_deux_instances_voient_le_meme_total(fichiers):
     assert bot.count == 0
 
 
-def test_increment_ne_perd_aucune_mort(fichiers):
-    state, display = fichiers
-    bot, dashboard = DeathCounter(), DeathCounter()
-    assert [bot.increment(), dashboard.increment(), bot.increment()] == [1, 2, 3]
-    assert json.loads(state.read_text()) == {"count": 3}
-    assert display.read_text() == "3"
+def test_chaque_run_a_son_total(creer):
+    histoire, speedrun = creer(), creer(run_type="speedrun")
+    deaths = DeathCounter()
+    live_state.set_current(histoire)
+    deaths.increment()
+    deaths.increment()
+    live_state.set_current(speedrun)
+    assert deaths.count == 0
+    assert deaths.get(histoire) == 2
 
 
-def test_decrement_ne_descend_pas_sous_zero(fichiers):
+def test_obs_suit_le_run_en_cours(creer):
+    a, b = creer(), creer(game="Bloodborne")
+    deaths = DeathCounter()
+    live_state.set_current(a)
+    deaths.increment()
+    assert affiche() == "1"
+    deaths.increment(b)  # modifié depuis la page Jeux, sans être en direct
+    assert affiche() == "1"
+    live_state.set_current(b)
+    deaths.refresh_display()
+    assert affiche() == "1" and deaths.count == 1
+
+
+def test_decrement_ne_descend_pas_sous_zero():
     assert DeathCounter().decrement() == 0
 
 
-def test_demarrage_reprend_le_total_existant(fichiers):
-    state, display = fichiers
-    state.write_text('{"count": 7}')
+def test_reprend_l_ancien_format():
+    with open(paths.DEATH_COUNT_STATE_FILE, "w") as f:
+        json.dump({"count": 7}, f)
     assert DeathCounter().count == 7
-    assert display.read_text() == "7"
+    assert affiche() == "7"
 
 
-def test_demarrage_possible_malgre_un_verrou_abandonne(fichiers, monkeypatch):
+def test_demarrage_possible_malgre_un_verrou_abandonne(monkeypatch):
     """Un verrou laissé par un crash récent ne doit pas empêcher le lancement."""
-    state, _ = fichiers
-    (state.parent / "state.json.lock").touch()
+    open(paths.DEATH_COUNT_STATE_FILE + ".lock", "w").close()
     monkeypatch.setattr(death_counter, "LOCK_TIMEOUT", 0.1)
     DeathCounter()
+    os.remove(paths.DEATH_COUNT_STATE_FILE + ".lock")

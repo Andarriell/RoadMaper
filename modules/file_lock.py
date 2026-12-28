@@ -25,7 +25,8 @@ class FileLock:
             try:
                 self._fd = os.open(self._lock_path, os.O_CREAT | os.O_EXCL | os.O_RDWR)
                 return self
-            except FileExistsError:
+            except (FileExistsError, PermissionError):
+                # PermissionError : sous Windows, verrou en cours de suppression.
                 self._reclaim_if_stale()
                 if time.monotonic() > deadline:
                     raise TimeoutError(f"Verrou occupé sur {self._lock_path}")

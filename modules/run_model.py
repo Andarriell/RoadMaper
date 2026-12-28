@@ -1,0 +1,334 @@
+"""
+Modèle d'un run : ce que contient un fichier de userdata/games/.
+
+Un fichier = un run. Un même jeu peut en avoir plusieurs (Histoire, puis
+speedrun), chacun avec sa progression. Les fonctions de ce module sont pures :
+elles ne lisent ni n'écrivent aucun fichier.
+"""
+
+import copy
+import re
+import unicodedata
+from datetime import date
+from urllib.parse import urlparse
+
+from modules.errors import UserError
+
+DATE_FORMAT = "%d/%m/%Y"
+
+MODULES = {
+    "death": "Compteur de morts",
+    "steps": "Étapes du parcours",
+    "collectibles": "Compteurs (boss, objets…)",
+    "checklist": "Succès Steam",
+    "chrono": "Chrono et temps par étape",
+    "attempts": "Nombre d'essais",
+}
+
+# Chaque type n'est qu'un point de départ : les modules restent modifiables
+# ensuite, run par run.
+RUN_TYPES = {
+    "histoire": {
+        "label": "Histoire",
+        "desc": "Tu avances dans le jeu et le chat suit où tu en es.",
+        "modules": ["death", "steps"],
+    },
+    "cent": {
+        "label": "100 %",
+        "desc": "Succès, objets à ramasser, boss : tout ce qu'il reste à finir.",
+        "modules": ["death", "steps", "collectibles", "checklist"],
+    },
+    "speedrun": {
+        "label": "Speedrun",
+        "desc": "Un chrono, un temps par étape, ton record et tes essais.",
+        "modules": ["steps", "chrono", "attempts"],
+    },
+    "defi": {
+        "label": "Défi",
+        "desc": "Sans mourir, sans dégât, niveau 1… On compte les essais et le plus loin atteint.",
+        "modules": ["death", "steps", "attempts"],
+    },
+    "libre": {
+        "label": "Libre",
+        "desc": "Tu choisis toi-même ce qui s'affiche.",
+        "modules": [],
+    },
+}
+
+STEP_TYPES = ("story", "boss", "ending")
+MAX_ITEMS = 500
+_COVER_HOSTS = {
+    "static-cdn.jtvnw.net",
+    "cdn.cloudflare.steamstatic.com",
+    "shared.cloudflare.steamstatic.com",
+}
+
+
+def empty_chrono() -> dict:
+    return {"state": "idle", "started_at": 0, "elapsed": 0, "splits": [], "best": None, "golds": [], "undo": None}
+
+
+def normalize(data: dict) -> dict:
+    """Complète un run avec les champs manquants. Les fichiers créés avant
+    l'arrivée des types de run restent ainsi utilisables sans conversion."""
+    data = copy.deepcopy(data)
+    data.setdefault("game", "Jeu sans nom")
+    run = data.setdefault("run", {})
+    if run.get("type") not in RUN_TYPES:
+        run["type"] = "libre"
+    run.setdefault("name", RUN_TYPES[run["type"]]["label"] if run["type"] != "libre" else "Run")
+    run.setdefault("status", "en_cours")
+    run.setdefault("created", None)
+    run.setdefault("finished", None)
+    run.setdefault("days", [])
+
+    modules = data.setdefault("modules", {})
+    data["modules"] = {name: bool(modules.get(name, False)) for name in MODULES}
+
+    for key, default in (("objectifs", []), ("steps", []), ("collectibles", {}), ("checklist", {})):
+        if not isinstance(data.get(key), type(default)):
+            data[key] = default
+    step = data.get("current_step")
+    data["current_step"] = clamp(step, 0, len(data["steps"])) if _is_int(step) else 0
+    data["chrono"] = {**empty_chrono(), **(data.get("chrono") or {})}
+    data["attempts"] = {"count": 0, "best_step": 0, **(data.get("attempts") or {})}
+    if not data.get("cover"):
+        appid = data.get("steam_appid")
+        data["cover"] = f"https://cdn.cloudflare.steamstatic.com/steam/apps/{appid}/library_600x900.jpg" if appid else None
+    return data
+
+
+def new_run(game: str, run_type: str, *, name: str = "", modules=None, steps=None,
+            collectibles=None, cover=None, steam_appid=None, checklist_items=None) -> dict:
+    game = _text(game, "Le nom du jeu", 100)
+    if run_type not in RUN_TYPES:
+        raise UserError("Type de run inconnu.")
+    active = RUN_TYPES[run_type]["modules"] if modules is None else modules
+    if not isinstance(active, list) or any(m not in MODULES for m in active):
+        raise UserError("Liste de modules invalide.")
+    data = {
+        "game": game,
+        "run": {
+            "type": run_type,
+            "name": _text(name or RUN_TYPES[run_type]["label"], "Le nom du run", 60),
+            "status": "en_cours",
+            "created": date.today().strftime(DATE_FORMAT),
+        },
+        "cover": clean_cover(cover),
+        "objectifs": [],
+        "modules": {m: m in active for m in MODULES},
+        "current_step": 0,
+        "steps": clean_steps(steps or []),
+        "collectibles": {},
+        "checklist": {},
+    }
+    for label in collectibles or []:
+        add_collectible(data, label.get("label"), label.get("total"), label.get("icon", ""))
+    if steam_appid is not None:
+        if not _is_int(steam_appid) or steam_appid <= 0:
+            raise UserError("Identifiant Steam invalide.")
+        data["steam_appid"] = steam_appid
+    if checklist_items:
+        data["checklist"]["steam"] = steam_checklist(checklist_items)
+    return normalize(data)
+
+
+def steam_checklist(items: list[dict]) -> dict:
+    return {"label": "Succès Steam", "icon": "🏆", "items": items}
+
+
+def add_collectible(data: dict, label, total, icon="") -> str:
+    """Ajoute un compteur et renvoie sa clé. La clé vient du libellé, pour que
+    « Boss » réponde à !boss et !add boss dans le chat."""
+    label = _text(label, "Le nom du compteur", 40)
+    if not _is_int(total) or not 1 <= total <= 9999:
+        raise UserError("Le total du compteur doit être un nombre entre 1 et 9999.")
+    key = slugify(label)
+    if not key:
+        raise UserError("Le nom du compteur doit contenir au moins une lettre ou un chiffre.")
+    if key in data["collectibles"]:
+        raise UserError(f"Il y a déjà un compteur « {label} ».")
+    data["collectibles"][key] = {"label": label, "icon": _text(icon, "L'icône", 8, required=False), "current": 0, "total": total}
+    return key
+
+
+def slugify(text: str) -> str:
+    text = text.lower().replace("œ", "oe").replace("æ", "ae")
+    text = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode()
+    return re.sub(r"[^a-z0-9]+", "_", text).strip("_")[:40]
+
+
+def clean_steps(value) -> list[dict]:
+    if not isinstance(value, list) or len(value) > MAX_ITEMS:
+        raise UserError("Liste d'étapes invalide.")
+    steps = []
+    for i, s in enumerate(value, 1):
+        if not isinstance(s, dict):
+            raise UserError("Liste d'étapes invalide.")
+        kind = s.get("type", "story")
+        if kind not in STEP_TYPES:
+            raise UserError("Type d'étape inconnu.")
+        step = {
+            "id": i,
+            "name": _text(s.get("name"), "Le nom de l'étape", 100),
+            "type": kind,
+            "description": _text(s.get("description", ""), "La description", 300, required=False),
+        }
+        if kind == "boss":
+            step["boss"] = _text(s.get("boss") or step["name"], "Le nom du boss", 100)
+        steps.append(step)
+    return steps
+
+
+def clean_items(value) -> list[dict]:
+    """Objectifs ou succès : {name, desc, done}."""
+    if not isinstance(value, list) or len(value) > MAX_ITEMS:
+        raise UserError("Liste invalide.")
+    items = []
+    for it in value:
+        if not isinstance(it, dict):
+            raise UserError("Liste invalide.")
+        items.append({
+            "name": _text(it.get("name"), "Le nom", 200),
+            "desc": _text(it.get("desc", ""), "La description", 500, required=False),
+            "done": bool(it.get("done")),
+        })
+    return items
+
+
+def clean_cover(value) -> str | None:
+    """Jaquette : uniquement les serveurs d'images de Twitch et de Steam, pour
+    qu'une fiche partagée ne puisse pas faire charger une adresse arbitraire."""
+    if not value:
+        return None
+    url = urlparse(value) if isinstance(value, str) and len(value) < 300 else None
+    if not url or url.scheme != "https" or url.hostname not in _COVER_HOSTS:
+        raise UserError("Adresse de jaquette non autorisée.")
+    return value
+
+
+def update_field(data: dict, field: str, value):
+    """Applique une modification venue du dashboard et renvoie la valeur
+    réellement enregistrée. Seuls les champs listés ici sont modifiables :
+    une valeur du mauvais type rendrait le run illisible pour le bot."""
+    parts = field.split(".") if isinstance(field, str) else []
+    match parts:
+        case ["current_step"]:
+            if data["modules"]["chrono"] and data["chrono"]["state"] in ("running", "paused"):
+                raise UserError("Le chrono tourne : c'est lui qui fait avancer les étapes.")
+            data["current_step"] = clamp(_int(value), 0, len(data["steps"]))
+            return data["current_step"]
+        case ["steps"]:
+            if data["chrono"]["state"] in ("running", "paused"):
+                raise UserError("Remets le chrono à zéro avant de modifier les étapes.")
+            before = [s.get("name") for s in data["steps"]]
+            data["steps"] = clean_steps(value)
+            data["current_step"] = min(data["current_step"], len(data["steps"]))
+            data["attempts"]["best_step"] = min(data["attempts"]["best_step"], len(data["steps"]))
+            if [s["name"] for s in data["steps"]] != before:
+                # Les temps par étape ne correspondent plus au nouveau parcours ;
+                # le record global, lui, reste valable.
+                data["chrono"].update(golds=[], splits=[], state="idle", elapsed=0, undo=None)
+                if data["chrono"]["best"]:
+                    data["chrono"]["best"]["splits"] = []
+            return data["steps"]
+        case ["objectifs"]:
+            data["objectifs"] = clean_items(value)
+            return data["objectifs"]
+        case ["objectifs", index, "done"]:
+            return _set_done(data["objectifs"], index, value)
+        case ["checklist", key, "items", index, "done"] if key in data["checklist"]:
+            return _set_done(data["checklist"][key].get("items", []), index, value)
+        case ["collectibles", key] if key in data["collectibles"] and value is None:
+            del data["collectibles"][key]
+            return None
+        case ["collectibles", key, "current"] if key in data["collectibles"]:
+            c = data["collectibles"][key]
+            c["current"] = clamp(_int(value), 0, c.get("total", 0))
+            return c["current"]
+        case ["collectibles", key, "total"] if key in data["collectibles"]:
+            c = data["collectibles"][key]
+            c["total"] = clamp(_int(value), 1, 9999)
+            c["current"] = min(c.get("current", 0), c["total"])
+            return c["total"]
+        case ["collectibles", key, "current_name"] if key in data["collectibles"]:
+            data["collectibles"][key]["current_name"] = _text(value, "Le nom", 100, required=False)
+            return data["collectibles"][key]["current_name"]
+        case ["modules", name] if name in MODULES:
+            data["modules"][name] = bool(value)
+            return data["modules"][name]
+        case ["run", "name"]:
+            data["run"]["name"] = _text(value, "Le nom du run", 60)
+            return data["run"]["name"]
+        case ["run", "type"]:
+            if value not in RUN_TYPES:
+                raise UserError("Type de run inconnu.")
+            data["run"]["type"] = value
+            return value
+        case ["run", "status"]:
+            if value not in ("en_cours", "termine"):
+                raise UserError("Statut inconnu.")
+            data["run"]["status"] = value
+            return value
+        case ["cover"]:
+            data["cover"] = clean_cover(value)
+            return data["cover"]
+    raise UserError("Ce champ n'est pas modifiable.")
+
+
+def new_attempt(data: dict):
+    """Repart du début en gardant la meilleure progression atteinte."""
+    a = data["attempts"]
+    a["best_step"] = max(a["best_step"], data["current_step"])
+    a["count"] += 1
+    data["current_step"] = 0
+
+
+def progress(data: dict) -> dict:
+    """Avancement global, du critère le plus parlant au moins précis."""
+    items = [i for cl in data["checklist"].values() for i in cl.get("items", [])] if data["modules"]["checklist"] else []
+    if data["modules"]["steps"] and data["steps"]:
+        done, total, unit = data["current_step"], len(data["steps"]), "étapes"
+    elif items:
+        done, total, unit = sum(1 for i in items if i.get("done")), len(items), "succès"
+    elif data["modules"]["collectibles"] and data["collectibles"]:
+        done = sum(c.get("current", 0) for c in data["collectibles"].values())
+        total = sum(c.get("total", 0) for c in data["collectibles"].values())
+        unit = "objets"
+    else:
+        done, total, unit = sum(1 for o in data["objectifs"] if o.get("done")), len(data["objectifs"]), "objectifs"
+    return {"done": done, "total": total, "unit": unit, "pct": round(done / total * 100) if total else 0}
+
+
+def clamp(value: int, low: int, high: int) -> int:
+    return max(low, min(value, high))
+
+
+def _is_int(value) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _int(value) -> int:
+    if not _is_int(value):
+        raise UserError("Il faut un nombre entier.")
+    return value
+
+
+def _text(value, what: str, limit: int, required: bool = True) -> str:
+    if value is None:
+        value = ""
+    if not isinstance(value, str):
+        raise UserError(f"{what} doit être du texte.")
+    value = " ".join(value.split())
+    if required and not value:
+        raise UserError(f"{what} est vide.")
+    if len(value) > limit:
+        raise UserError(f"{what} dépasse {limit} caractères.")
+    return value
+
+
+def _set_done(items: list, index: str, value) -> bool:
+    if not index.isdigit() or int(index) >= len(items):
+        raise UserError("Cette ligne n'existe plus, recharge la page.", 404)
+    items[int(index)]["done"] = bool(value)
+    return bool(value)

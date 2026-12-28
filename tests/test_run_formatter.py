@@ -1,160 +1,54 @@
-from modules.run_formatter import (
-    compute_step_progress,
-    compute_steam_progress,
-    format_objectifs,
-    format_run,
-)
+from modules import chrono
+from modules.run_formatter import format_chrono, format_objectifs, format_run, format_step, split_message
+from modules.run_model import new_run
+
+ETAPES = [{"name": "Manoir"}, {"name": "Salle à manger", "type": "boss", "boss": "Jack Baker"}, {"name": "Fin", "type": "ending"}]
 
 
-# ── compute_step_progress ────────────────────────────────────────────────────
-
-def test_step_progress_zone_normale():
-    data = {
-        "current_step": 1,
-        "steps": [
-            {"type": "story", "name": "Manoir"},
-            {"type": "story", "name": "Garage"},
-            {"type": "story", "name": "Cave"},
-            {"type": "story", "name": "Fin"},
-        ],
-    }
-    info = compute_step_progress(data)
-    assert info == {
-        "finished": False,
-        "progress": 25,
-        "step_type": "story",
-        "step_name": "Garage",
-        "boss_name": "?",
-    }
+def test_sans_run():
+    assert format_run(None, 0) == "❌ Aucun run en cours."
 
 
-def test_step_progress_boss():
-    data = {
-        "current_step": 0,
-        "steps": [{"type": "boss", "name": "Salle du sous-sol", "boss": "Jack Baker"}],
-    }
-    info = compute_step_progress(data)
-    assert info["step_type"] == "boss"
-    assert info["boss_name"] == "Jack Baker"
-    assert info["step_name"] == "Salle du sous-sol"
+def test_run_histoire():
+    data = new_run("Resident Evil 7", "histoire", steps=ETAPES)
+    assert format_run(data, 12) == "🎮 Resident Evil 7 (Histoire) | 📍 Manoir | 📊 0 % | 💀 Morts : 12"
 
 
-def test_step_progress_termine():
-    data = {"current_step": 3, "steps": [{"type": "story", "name": "A"}] * 3}
-    info = compute_step_progress(data)
-    assert info == {"finished": True, "progress": 100}
+def test_etape_boss_puis_fin():
+    data = new_run("Jeu", "histoire", steps=ETAPES)
+    data["current_step"] = 1
+    assert format_step(data) == "👹 Boss : Jack Baker (Salle à manger) | 📊 33 %"
+    data["current_step"] = 2
+    assert format_step(data) == "🏁 Fin du jeu : Fin"
+    data["current_step"] = 3
+    assert format_step(data) == "🏁 Parcours terminé"
 
 
-def test_step_progress_aucune_etape():
-    data = {"current_step": 0, "steps": []}
-    info = compute_step_progress(data)
-    assert info["finished"] is True
-    assert info["progress"] == 0
+def test_run_cent_pour_cent():
+    data = new_run("DQ3", "cent", collectibles=[{"label": "Boss", "icon": "👹", "total": 22}],
+                   checklist_items=[{"name": f"s{i}", "desc": "", "done": i < 5} for i in range(40)])
+    data["collectibles"]["boss"].update(current=4, current_name="Vicar Amelia")
+    msg = format_run(data, 0)
+    assert "👹 Boss : 4/22 (prochain : Vicar Amelia)" in msg
+    assert "🏆 Succès Steam : 5/40 (12 %)" in msg
 
 
-# ── compute_steam_progress ───────────────────────────────────────────────────
-
-def test_steam_progress_normal():
-    data = {"checklist": {"steam": {"items":
-        [{"name": f"s{i}", "done": i < 3} for i in range(12)]
-    }}}
-    info = compute_steam_progress(data)
-    assert info == {"done": 3, "total": 12, "pct": 25}
+def test_speedrun():
+    data = new_run("Jeu", "speedrun", steps=ETAPES)
+    chrono.apply(data, "start", 0)
+    assert format_chrono(data, 65_000) == "⏱️ En cours : 1:05"
+    assert "🔁 Essai n° 1" in format_run(data, 0)
 
 
-def test_steam_progress_total_zero():
-    data = {"checklist": {"steam": {"items": []}}}
-    info = compute_steam_progress(data)
-    assert info == {"done": 0, "total": 0, "pct": 0}
+def test_objectifs():
+    assert format_objectifs([]) == "aucun objectif défini"
+    assert format_objectifs([{"name": "A", "done": True}, {"name": "B", "done": False}]) == "1/2, prochain : B"
+    assert format_objectifs([{"name": "A", "done": True}]) == "1/1 ✅ tous validés"
 
 
-def test_steam_progress_section_absente():
-    info = compute_steam_progress({})
-    assert info == {"done": 0, "total": 0, "pct": 0}
-
-
-# ── format_objectifs ─────────────────────────────────────────────────────────
-
-def test_format_objectifs_vide():
-    assert format_objectifs([]) == "?"
-
-
-def test_format_objectifs_en_cours():
-    objectifs = [
-        {"name": "Vaincre Gehrman", "done": False},
-        {"name": "100% succès", "done": False},
-    ]
-    assert format_objectifs(objectifs) == "0/2 — prochain : Vaincre Gehrman"
-
-
-def test_format_objectifs_tous_valides():
-    objectifs = [{"name": "Vaincre Gehrman", "done": True}]
-    assert format_objectifs(objectifs) == "1/1 ✅ tous validés"
-
-
-# ── format_run ────────────────────────────────────────────────────────────
-
-def test_format_run_aucun_jeu():
-    assert format_run(None, death_count=0) == "❌ Aucun jeu reconnu en cours sur la chaîne."
-
-
-def test_format_run_bloodborne():
-    data = {
-        "game": "Bloodborne",
-        "objectifs": [{"name": "100%", "done": False}],
-        "type": "bloodborne",
-        "modules": {"death": True, "collectibles": True},
-        "collectibles": {"boss": {"current": 4, "total": 17, "current_name": "Vicar Amelia"}},
-    }
-    msg = format_run(data, death_count=12)
-    assert "🎮 Bloodborne" in msg
-    assert "💀 Morts : 12" in msg
-    assert "👹 Boss : 4/17" in msg
-    assert "Vicar Amelia" in msg
-
-
-def test_format_run_resident_evil_boss():
-    data = {
-        "game": "Resident Evil 7",
-        "objectifs": [{"name": "Histoire", "done": False}],
-        "type": "resident_evil",
-        "modules": {"death": True, "steps": True},
-        "current_step": 0,
-        "steps": [{"type": "boss", "name": "Salle à manger", "boss": "Jack Baker"}],
-    }
-    msg = format_run(data, death_count=2)
-    assert "👹 Boss actuel : Jack Baker" in msg
-    assert "📍 Zone : Salle à manger" in msg
-    assert "💀 Morts : 2" in msg
-
-
-def test_format_run_dragon_quest():
-    data = {
-        "game": "Dragon Quest III",
-        "objectifs": [{"name": "100%", "done": False}],
-        "type": "dragon_quest",
-        "modules": {"checklist": True, "steps": True},
-        "checklist": {"steam": {"label": "Succès", "icon": "🏆", "items": [{"name": f"s{i}", "done": i < 5} for i in range(40)]}},
-        "current_step": 0,
-        "steps": [{"type": "story", "name": "Alefgard"}],
-    }
-    msg = format_run(data, death_count=0)
-    assert "🏆 Succès : 5/40 (12%)" in msg
-    assert "📍 Zone : Alefgard" in msg
-
-
-def test_format_run_steps_et_collectibles_combines():
-    """Bloodborne peut avoir à la fois le compteur de boss ET la progression
-    par zones actifs simultanément (steps ajoutés en plus des modules existants)."""
-    data = {
-        "game": "Bloodborne",
-        "objectifs": [{"name": "100%", "done": False}],
-        "type": "bloodborne",
-        "modules": {"death": True, "collectibles": True, "steps": True},
-        "collectibles": {"boss": {"current": 1, "total": 17, "current_name": "Vicar Amelia"}},
-        "current_step": 0,
-        "steps": [{"type": "story", "name": "Central Yharnam"}, {"type": "story", "name": "Cleric Beast"}],
-    }
-    msg = format_run(data, death_count=3)
-    assert "👹 Boss : 1/17" in msg
-    assert "📍 Zone : Central Yharnam" in msg
+def test_decoupage_pour_la_limite_twitch():
+    assert split_message("court") == ["court"]
+    messages = split_message(" | ".join(["x" * 90] * 12))
+    assert len(messages) == 3 and all(len(m) <= 500 for m in messages)
+    assert all(len(m) <= 500 for m in split_message("y" * 1200))
+    assert all(len(m) <= 500 for m in split_message(" | ".join(["z" * 90] * 60)))

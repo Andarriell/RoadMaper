@@ -1,85 +1,90 @@
 """
-Bot Twitch Andarriell — version complète.
+Bot Twitch de streamdash.
 
-Commandes viewers (lecture seule) :
-  !run       → affiche la progression du jeu en cours
-  !objectif  → affiche l'avancement des sous-objectifs
-  !boss      → affiche le boss en cours (Bloodborne)
-  !step      → affiche l'étape en cours (tout jeu avec progression par étapes)
-  !succes    → affiche les succès Steam (DQ3)
-  !progress  → affiche la progression complète (Darksiders)
-  !carriere  → affiche les stats globales de carrière
-  !legacy    → affiche l'historique des runs terminés
-  !roadmap   → affiche les jeux prévus
+Lancement : python bot.py (ou depuis le dashboard, onglet Paramètres).
 
-Commandes mod/broadcaster uniquement (modification) :
-  !death       → incrémente le compteur de morts
-  !deathreset  → remet le compteur de morts à zéro
-  !norage      → ajoute 10 minutes au timer (viewers aussi)
-  !timerreset  → remet le timer à zéro
-  !addboss     → incrémente le compteur de boss (Bloodborne)
-  !addsuccess / !addartefact / !addlife / !addwrath → collectibles (Darksiders)
-  !finishrun   → enregistre le run en cours dans le legacy
-
-Lancement :
-  python bot.py
+La liste des commandes, leur description et leur délai sont dans
+modules/settings_manager.py (COMMANDS) ; le streamer peut les activer ou non
+depuis le dashboard.
 """
 
 import asyncio
 import logging
+import os
+import sys
+import threading
 import time
+
+from twitchio.errors import AuthenticationError
 from twitchio.ext import commands
 
 import config
-from modules.timer_manager import TimerManager
+from modules import career_manager as career
+from modules import chrono, game_manager, live_state, run_formatter, run_service, twitch_api
 from modules.death_counter import DeathCounter
-from modules.game_manager import game_lock, get_current_game, load_game, save_game
-from modules.run_formatter import compute_step_progress, compute_steam_progress, format_objectifs, format_run
-from modules.career_manager import (
-    get_career, get_legacy, get_roadmap, save_career, career_lock,
-    format_carriere, format_legacy, format_roadmap,
-    add_run, is_valid_date,
-)
+from modules.errors import UserError
+from modules.run_model import clamp, new_attempt
+from modules.settings_manager import COMMANDS, load_settings
+from modules.timer_manager import TimerManager
 
 logger = logging.getLogger(__name__)
 
+CATEGORY_INTERVAL = 30  # secondes entre deux lectures de la catégorie Twitch
+REFUSAL_COOLDOWN = 30  # secondes entre deux « réservée aux modérateurs »
 
-def _is_mod(ctx: commands.Context) -> bool:
-    """Retourne True si l'auteur est broadcaster ou modérateur."""
+# Anciennes commandes à un seul compteur, gardées pour les habitudes prises.
+COUNTER_SHORTCUTS = {
+    "addboss": "boss",
+    "addartefact": "artefacts",
+    "addlife": "life_shards",
+    "addwrath": "wrath_shards",
+}
+
+
+def is_mod(ctx: commands.Context) -> bool:
+    """Broadcaster ou modérateur."""
     return ctx.author.is_mod or ctx.author.name.lower() == ctx.channel.name.lower()
 
 
-def _log_mod_action(ctx: commands.Context, action: str):
-    """Log qui a utilisé quelle commande de modification."""
-    role = "broadcaster" if ctx.author.name.lower() == ctx.channel.name.lower() else "mod"
-    logger.info(f"🔧 {action} — par {ctx.author.name} ({role})")
-
-
-GAME_QUERY_TTL = 30  # secondes entre deux interrogations de l'API Twitch (évite le rate-limit si !run est spammé)
-
-
 class StreamBot(commands.Bot):
-    def __init__(self):
-        super().__init__(
-            token=config.TWITCH_TOKEN,
-            prefix="!",
-            nick=config.TWITCH_NICK,
-            initial_channels=[config.TWITCH_CHANNEL],
-        )
+    def __init__(self, token: str, channel: str):
+        super().__init__(token=token, prefix="!", initial_channels=[channel])
+        self.channel_name = channel
         self.timer = TimerManager()
         self.deaths = DeathCounter()
+        self._last_use: dict[str, float] = {}
+        self._tasks: list[asyncio.Task] = []
+        self.check(self._is_allowed)
 
-        # Cache du jeu en cours (mis à jour par !run)
-        self._current_game_data = None
-        self._current_game_file = None
-        self._current_game_name = None
-        self._game_query_time = 0.0  # dernier appel réel à l'API Twitch (time.monotonic())
+    # ─── Cycle de vie ────────────────────────────────────────────────────────
 
     async def event_ready(self):
-        logger.info(f"✅ Bot connecté en tant que {self.nick} sur #{config.TWITCH_CHANNEL}")
+        logger.info(f"✅ Bot connecté en tant que {self.nick} sur #{self.channel_name}")
         self.timer.resume_if_needed()
-        # Charge le jeu en cours au démarrage
-        await self._refresh_game()
+        # event_ready est rappelé à chaque reconnexion : ne pas empiler les tâches.
+        if not self._tasks:
+            self._tasks = [asyncio.create_task(self._heartbeat()), asyncio.create_task(self._watch_category())]
+
+    async def _heartbeat(self):
+        while True:
+            live_state.bot_heartbeat(connected=self._connection.is_alive, login=self.nick)
+            await asyncio.sleep(live_state.HEARTBEAT_SECONDS)
+
+    async def _watch_category(self):
+        """Suit la catégorie Twitch pour charger le bon run tout seul. Garde
+        aussi le jeton à jour : il ne dure que 4 h, moins qu'un long live."""
+        while True:
+            try:
+                category = await asyncio.to_thread(twitch_api.channel_category, self.channel_name)
+                if live_state.on_category(category):
+                    self.deaths.refresh_display()
+                token = await asyncio.to_thread(twitch_api.access_token)
+                self._connection._token = self._http.token = token
+            except (UserError, TimeoutError) as e:
+                logger.warning(f"⚠️ Catégorie Twitch non lue : {e}")
+            except Exception:
+                logger.exception("⚠️ Erreur inattendue en lisant la catégorie Twitch")
+            await asyncio.sleep(CATEGORY_INTERVAL)
 
     async def event_message(self, message):
         if message.echo:
@@ -87,300 +92,269 @@ class StreamBot(commands.Bot):
         await self.handle_commands(message)
 
     async def event_command_error(self, ctx: commands.Context, error: Exception):
-        original = getattr(error, "original", error)
-        if isinstance(original, TimeoutError):
-            logger.warning(f"⚠️ Verrou occupé lors de !{ctx.command.name} : {original}")
-            await ctx.send(f"❌ @{ctx.author.name} Fichier momentanément verrouillé, réessaie dans quelques secondes.")
+        # Commande d'un autre bot, désactivée, ou encore en délai : silence.
+        if isinstance(error, (commands.CommandNotFound, commands.CheckFailure)):
             return
-        logger.error(f"⚠️ Erreur non gérée dans !{ctx.command.name} : {original!r}", exc_info=original)
+        original = getattr(error, "original", error)
+        if isinstance(original, UserError):
+            await ctx.send(f"❌ @{ctx.author.name} {original}")
+            return
+        name = ctx.command.name if ctx.command else "?"
+        if isinstance(original, TimeoutError):
+            logger.warning(f"⚠️ Verrou occupé lors de !{name} : {original}")
+            await ctx.send(f"❌ @{ctx.author.name} Fichier momentanément occupé, réessaie dans quelques secondes.")
+            return
+        logger.error(f"⚠️ Erreur non gérée dans !{name} : {original!r}", exc_info=original)
         await ctx.send(f"❌ @{ctx.author.name} Une erreur est survenue, réessaie plus tard.")
 
-    # ─── Helpers internes ────────────────────────────────────────────────────
+    # ─── Droits et délais ────────────────────────────────────────────────────
 
-    async def _refresh_game(self):
-        """Met à jour le jeu en cache. N'interroge l'API Twitch que si le dernier
-        appel date de plus de GAME_QUERY_TTL secondes ; le JSON du jeu, lui, est
-        toujours relu pour rester synchronisé avec les modifications faites côté
-        dashboard entre-temps."""
+    async def _is_allowed(self, ctx: commands.Context) -> bool:
+        """Contrôle passé avant chaque commande : activée ? autorisée ? délai
+        écoulé ? Enregistré comme « check » de twitchio, seul mécanisme qui
+        empêche vraiment l'exécution (une erreur dans global_before_invoke est
+        loguée, mais la commande s'exécute quand même)."""
+        name = "add" if ctx.command.name in COUNTER_SHORTCUTS else ctx.command.name
+        _, mod_only, _ = COMMANDS[name]
+        options = load_settings()["chat"]["commands"][name]
+        if not options["enabled"]:
+            raise commands.CheckFailure(f"!{name} désactivée")
+        if is_mod(ctx):
+            if mod_only:
+                logger.info(f"🔧 {ctx.message.content[:80]} (par {ctx.author.name})")
+            return True
+        if mod_only:
+            # Le refus aussi a un délai : sinon un viewer ferait parler le bot en boucle.
+            self._check_cooldown(f"refus {name}", REFUSAL_COOLDOWN)
+            raise UserError("Cette commande est réservée aux modérateurs.")
+        self._check_cooldown(name, options["cooldown"])
+        return True
+
+    def _check_cooldown(self, key: str, seconds: int):
         now = time.monotonic()
-        if not self._current_game_file or now - self._game_query_time >= GAME_QUERY_TTL:
-            name, data, filename = await get_current_game(
-                config.TWITCH_CLIENT_ID,
-                config.TWITCH_TOKEN,
-                config.TWITCH_CHANNEL
-            )
-            self._game_query_time = now
-            self._current_game_name = name
-            self._current_game_data = data
-            self._current_game_file = filename
-            if name:
-                logger.info(f"🎮 Jeu en cours chargé : {name}")
-        else:
-            self._current_game_data = load_game(self._current_game_file)
+        if now - self._last_use.get(key, float("-inf")) < seconds:
+            raise commands.CheckFailure(f"{key} : délai non écoulé")
+        self._last_use[key] = now
 
-    def _module_active(self, module: str) -> bool:
-        """Vérifie si un module est actif pour le jeu en cours."""
-        if not self._current_game_data:
-            return False
-        return self._current_game_data.get("modules", {}).get(module, False)
+    # ─── Aides ───────────────────────────────────────────────────────────────
 
-    def _game_type(self) -> str | None:
-        if not self._current_game_data:
-            return None
-        return self._current_game_data.get("type")
+    @staticmethod
+    async def say(ctx: commands.Context, text: str):
+        for part in run_formatter.split_message(text):
+            await ctx.send(part)
 
-    def _get_collectible(self, key: str) -> dict | None:
-        """Renvoie une entrée de collectibles (ex. 'boss', 'artefacts'),
-        ou None si absente — évite un KeyError si le JSON est incomplet."""
-        if not self._current_game_data:
-            return None
-        return self._current_game_data.get("collectibles", {}).get(key)
+    @staticmethod
+    def current() -> tuple[str, dict]:
+        """Run en cours, relu à chaque commande pour suivre le dashboard."""
+        filename = live_state.current_file()
+        data = game_manager.load_game(filename)
+        if data is None:
+            raise UserError("Aucun run en cours.")
+        return filename, data
 
-    async def _increment_collectible(self, ctx: commands.Context, key: str, game_type: str, display_name: str):
-        """Incrémente (clampé au total) une entrée de collectibles et répond dans
-        le chat. Partagé par !addboss, !addsuccess, !addartefact, !addlife et
-        !addwrath, qui ne diffèrent que par la clé et le jeu ciblé."""
-        if not _is_mod(ctx):
-            await ctx.send(f"❌ @{ctx.author.name} Cette commande est réservée aux modérateurs.")
-            return
-        if self._game_type() != game_type or not self._module_active("collectibles"):
-            await ctx.send(f"❌ Commande disponible uniquement sur {display_name}.")
-            return
-        with game_lock(self._current_game_file):
-            self._current_game_data = load_game(self._current_game_file)
-            c = self._get_collectible(key)
-            if c is None:
-                await ctx.send(f"❌ Données '{key}' manquantes dans le JSON du jeu.")
-                return
-            c["current"] = min(c.get("current", 0) + 1, c.get("total", 0))
-            save_game(self._current_game_file, self._current_game_data)
-        _log_mod_action(ctx, f"!add{key} → {c['current']}/{c['total']}")
-        await ctx.send(f"{c.get('icon', '')} {c.get('label', key)} : {c['current']}/{c['total']}")
+    @staticmethod
+    def args(ctx: commands.Context) -> list[str]:
+        return ctx.message.content.split()[1:]
 
-    # ─── Commandes universelles ───────────────────────────────────────────────
+    # ─── Commandes pour tous ─────────────────────────────────────────────────
 
     @commands.command(name="run")
     async def run_cmd(self, ctx: commands.Context):
-        """Affiche la progression complète du jeu en cours."""
-        await self._refresh_game()
-        msg = format_run(self._current_game_data, self.deaths.count)
-        await ctx.send(msg)
+        _, data = self.current()
+        await self.say(ctx, run_formatter.format_run(data, self.deaths.count))
 
     @commands.command(name="objectif")
     async def objectif_cmd(self, ctx: commands.Context):
-        if not self._current_game_data:
-            await ctx.send("❌ Aucun jeu reconnu en cours.")
-            return
-        objectifs = format_objectifs(self._current_game_data.get("objectifs", []))
-        game = self._current_game_data.get("game", "?")
-        await ctx.send(f"🎯 Objectifs sur {game} : {objectifs}")
-
-    @commands.command(name="death")
-    async def death_cmd(self, ctx: commands.Context):
-        if not _is_mod(ctx):
-            await ctx.send(f"❌ @{ctx.author.name} Cette commande est réservée aux modérateurs.")
-            return
-        count = self.deaths.increment()
-        _log_mod_action(ctx, f"!death → count={count}")
-        await ctx.send(f"💀 Death Count mis à jour : {count}")
-
-    @commands.command(name="deathreset")
-    async def deathreset_cmd(self, ctx: commands.Context):
-        if not _is_mod(ctx):
-            await ctx.send(f"❌ @{ctx.author.name} Cette commande est réservée aux modérateurs.")
-            return
-        self.deaths.reset()
-        _log_mod_action(ctx, "!deathreset → count=0")
-        await ctx.send("💀 Death Count remis à zéro.")
-
-    @commands.command(name="norage")
-    async def norage_cmd(self, ctx: commands.Context):
-        self.timer.add_time(config.NORAGE_BONUS_SECONDS)
-        minutes_left = self.timer.remaining_seconds // 60
-        await ctx.send(f"⏳ @{ctx.author.name} a prolongé le timer ! Temps restant : {minutes_left} min")
-
-    @commands.command(name="timerreset")
-    async def timerreset_cmd(self, ctx: commands.Context):
-        if not _is_mod(ctx):
-            await ctx.send(f"❌ @{ctx.author.name} Cette commande est réservée aux modérateurs.")
-            return
-        self.timer.reset()
-        _log_mod_action(ctx, "!timerreset → 00:00")
-        await ctx.send("⏳ Timer remis à zéro.")
-
-    # ─── Commandes Bloodborne ─────────────────────────────────────────────────
-
-    @commands.command(name="boss")
-    async def boss_cmd(self, ctx: commands.Context):
-        if self._game_type() != "bloodborne" or not self._module_active("collectibles"):
-            await ctx.send("❌ Commande disponible uniquement sur Bloodborne.")
-            return
-        boss = self._get_collectible("boss")
-        if boss is None:
-            await ctx.send("❌ Données de boss manquantes dans le JSON du jeu.")
-            return
-        await ctx.send(
-            f"👹 Boss : {boss.get('current', 0)}/{boss.get('total', 0)} | "
-            f"Prochain boss : {boss.get('current_name', '?')}"
-        )
-
-    @commands.command(name="addboss")
-    async def addboss_cmd(self, ctx: commands.Context):
-        await self._increment_collectible(ctx, "boss", "bloodborne", "Bloodborne")
-
-    # ─── Commande !step (progression par étapes, générique à tout jeu) ───────
+        _, data = self.current()
+        await self.say(ctx, f"🎯 {data['game']} : {run_formatter.format_objectifs(data['objectifs'])}")
 
     @commands.command(name="step")
     async def step_cmd(self, ctx: commands.Context):
-        if not self._module_active("steps"):
-            await ctx.send("❌ Aucune progression par étapes disponible pour ce jeu.")
-            return
-        info = compute_step_progress(self._current_game_data)
+        _, data = self.current()
+        await self.say(ctx, run_formatter.format_step(data))
 
-        if info["finished"]:
-            await ctx.send("🏁 Run terminé !")
-        elif info["step_type"] == "boss":
-            await ctx.send(
-                f"👹 Boss actuel : {info['boss_name']} | "
-                f"📍 {info['step_name']} | 📊 {info['progress']}%"
-            )
-        elif info["step_type"] == "ending":
-            await ctx.send("🏁 Fin du jeu en cours !")
-        else:
-            await ctx.send(
-                f"📍 Zone : {info['step_name']} | 📊 Progression : {info['progress']}%"
-            )
-
-    # ─── Commandes Dragon Quest III ──────────────────────────────────────────
-
-    @commands.command(name="succes")
-    async def succes_cmd(self, ctx: commands.Context):
-        if self._game_type() != "dragon_quest":
-            await ctx.send("❌ Commande disponible uniquement sur Dragon Quest III.")
-            return
-        info = compute_steam_progress(self._current_game_data)
-        await ctx.send(f"🏆 Dragon Quest III — Succès : {info['done']}/{info['total']} ({info['pct']}%)")
-
-    # ─── Commandes Darksiders ─────────────────────────────────────────────────
+    @commands.command(name="boss")
+    async def boss_cmd(self, ctx: commands.Context):
+        _, data = self.current()
+        if "boss" not in data["collectibles"]:
+            raise UserError("Pas de compteur de boss sur ce run.")
+        await self.say(ctx, run_formatter.format_counters({"collectibles": {"boss": data["collectibles"]["boss"]}}))
 
     @commands.command(name="progress")
     async def progress_cmd(self, ctx: commands.Context):
-        if self._game_type() != "darksiders":
-            await ctx.send("❌ Commande disponible uniquement sur Darksiders.")
-            return
-        c = self._current_game_data.get("collectibles", {})
-        steam = c.get("steam", {})
-        artefacts = c.get("artefacts", {})
-        life = c.get("life_shards", {})
-        wrath = c.get("wrath_shards", {})
-        await ctx.send(
-            f"📊 Darksiders | "
-            f"🏆 Succès : {steam.get('current',0)}/{steam.get('total',0)} | "
-            f"🗿 Artefacts : {artefacts.get('current',0)}/{artefacts.get('total',0)} | "
-            f"❤️ Vie : {life.get('current',0)}/{life.get('total',0)} | "
-            f"💢 Courroux : {wrath.get('current',0)}/{wrath.get('total',0)}"
-        )
+        _, data = self.current()
+        if not data["collectibles"]:
+            raise UserError("Pas de compteur sur ce run.")
+        await self.say(ctx, f"📊 {data['game']} | {run_formatter.format_counters(data)}")
 
-    @commands.command(name="addsuccess")
-    async def addsuccess_cmd(self, ctx: commands.Context):
-        await self._increment_collectible(ctx, "steam", "darksiders", "Darksiders")
+    @commands.command(name="succes")
+    async def succes_cmd(self, ctx: commands.Context):
+        _, data = self.current()
+        p = run_formatter.compute_steam_progress(data)
+        if not p["total"]:
+            raise UserError("Pas de succès Steam sur ce run.")
+        await self.say(ctx, f"🏆 {data['game']} : {p['done']}/{p['total']} succès ({p['pct']} %)")
 
-    @commands.command(name="addartefact")
-    async def addartefact_cmd(self, ctx: commands.Context):
-        await self._increment_collectible(ctx, "artefacts", "darksiders", "Darksiders")
-
-    @commands.command(name="addlife")
-    async def addlife_cmd(self, ctx: commands.Context):
-        await self._increment_collectible(ctx, "life_shards", "darksiders", "Darksiders")
-
-    @commands.command(name="addwrath")
-    async def addwrath_cmd(self, ctx: commands.Context):
-        await self._increment_collectible(ctx, "wrath_shards", "darksiders", "Darksiders")
-
-    # ─── Commandes carrière (lecture seule — tous les viewers) ────────────────
+    @commands.command(name="chrono")
+    async def chrono_cmd(self, ctx: commands.Context):
+        _, data = self.current()
+        if not data["modules"]["chrono"]:
+            raise UserError("Pas de chrono sur ce run.")
+        await self.say(ctx, run_formatter.format_chrono(data))
 
     @commands.command(name="carriere")
     async def carriere_cmd(self, ctx: commands.Context):
-        career = get_career()
-        await ctx.send(format_carriere(career))
+        await self.say(ctx, career.format_carriere(career.get_career(), load_settings()["channel_name"]))
 
     @commands.command(name="legacy")
     async def legacy_cmd(self, ctx: commands.Context):
-        legacy = get_legacy()
-        await ctx.send(format_legacy(legacy))
+        await self.say(ctx, career.format_legacy(career.get_legacy(), load_settings()["channel_name"]))
 
     @commands.command(name="roadmap")
     async def roadmap_cmd(self, ctx: commands.Context):
-        roadmap = get_roadmap()
-        await ctx.send(format_roadmap(roadmap))
+        await self.say(ctx, career.format_roadmap(career.get_roadmap(), load_settings()["channel_name"]))
 
-    # ─── Commande finishrun (mod/broadcaster uniquement) ─────────────────────
+    @commands.command(name="norage")
+    async def norage_cmd(self, ctx: commands.Context):
+        options = load_settings()["chat"]["norage"]
+        added = self.timer.add_time(options["minutes"] * 60, options["max_minutes"] * 60)
+        left = self.timer.remaining_seconds // 60
+        if added:
+            await ctx.send(f"⏳ @{ctx.author.name} a prolongé le timer ! Temps restant : {left} min")
+        else:
+            await ctx.send(f"⏳ @{ctx.author.name} Le timer est déjà au maximum ({left} min).")
+
+    # ─── Commandes des modérateurs ───────────────────────────────────────────
+
+    @commands.command(name="death")
+    async def death_cmd(self, ctx: commands.Context):
+        await ctx.send(f"💀 Morts : {self.deaths.increment()}")
+
+    @commands.command(name="deathreset")
+    async def deathreset_cmd(self, ctx: commands.Context):
+        self.deaths.reset()
+        await ctx.send("💀 Compteur de morts remis à zéro.")
+
+    @commands.command(name="timerreset")
+    async def timerreset_cmd(self, ctx: commands.Context):
+        self.timer.reset()
+        await ctx.send("⏳ Timer remis à zéro.")
+
+    @commands.command(name="add")
+    async def add_cmd(self, ctx: commands.Context):
+        """!add <compteur> [nombre] : le compteur se désigne par son nom."""
+        args = self.args(ctx)
+        amount = int(args.pop()) if len(args) > 1 and args[-1].lstrip("-").isdigit() else 1
+        await self._add(ctx, " ".join(args), amount)
+
+    async def _add(self, ctx: commands.Context, wanted: str, amount: int):
+        filename, data = self.current()
+        key = game_manager.slugify(wanted)
+        if key not in data["collectibles"]:
+            names = ", ".join(data["collectibles"]) or "aucun"
+            raise UserError(f"Compteur inconnu. Compteurs de ce run : {names}.")
+        with game_manager.edit_game(filename) as data:
+            c = data["collectibles"][key]
+            c["current"] = clamp(c.get("current", 0) + amount, 0, c.get("total", 0))
+        await self.say(ctx, run_formatter.format_counters({"collectibles": {key: c}}))
+
+    @commands.command(name="addboss")
+    async def addboss_cmd(self, ctx: commands.Context):
+        await self._add(ctx, COUNTER_SHORTCUTS["addboss"], 1)
+
+    @commands.command(name="addartefact")
+    async def addartefact_cmd(self, ctx: commands.Context):
+        await self._add(ctx, COUNTER_SHORTCUTS["addartefact"], 1)
+
+    @commands.command(name="addlife")
+    async def addlife_cmd(self, ctx: commands.Context):
+        await self._add(ctx, COUNTER_SHORTCUTS["addlife"], 1)
+
+    @commands.command(name="addwrath")
+    async def addwrath_cmd(self, ctx: commands.Context):
+        await self._add(ctx, COUNTER_SHORTCUTS["addwrath"], 1)
+
+    @commands.command(name="next")
+    async def next_cmd(self, ctx: commands.Context):
+        filename, _ = self.current()
+        with game_manager.edit_game(filename) as data:
+            if data["modules"]["chrono"]:
+                raise UserError("Ce run a un chrono : utilise !split.")
+            if data["current_step"] >= len(data["steps"]):
+                raise UserError("Le parcours est déjà terminé.")
+            data["current_step"] += 1
+        await self.say(ctx, run_formatter.format_step(data))
+
+    @commands.command(name="split")
+    async def split_cmd(self, ctx: commands.Context):
+        filename, _ = self.current()
+        with game_manager.edit_game(filename) as data:
+            chrono.apply(data, "split")
+        await self.say(ctx, run_formatter.format_chrono(data))
+
+    @commands.command(name="essai")
+    async def essai_cmd(self, ctx: commands.Context):
+        filename, _ = self.current()
+        with game_manager.edit_game(filename) as data:
+            if not data["modules"]["attempts"]:
+                raise UserError("Les essais ne sont pas comptés sur ce run.")
+            if data["modules"]["chrono"]:
+                raise UserError("Sur un speedrun, un essai commence quand on lance le chrono.")
+            new_attempt(data)
+        await ctx.send(f"🔁 Essai n° {data['attempts']['count']}, c'est reparti !")
 
     @commands.command(name="finishrun")
     async def finishrun_cmd(self, ctx: commands.Context):
-        """
-        Enregistre le run en cours dans le legacy.
-        Usage : !finishrun <type> <sessions> <date_debut>
-        Exemple : !finishrun 100% 12 01/07/2026
-        """
-        if not _is_mod(ctx):
-            await ctx.send(f"❌ @{ctx.author.name} Cette commande est réservée aux modérateurs.")
-            return
+        """!finishrun, ou !finishrun <type> <sessions> <JJ/MM/AAAA> pour
+        préciser ce que le run ne sait pas déjà."""
+        filename, _ = self.current()
+        args = self.args(ctx)
+        extra = {}
+        if args:
+            if len(args) != 3 or not args[1].isdigit():
+                raise UserError("Écris !finishrun tout seul, ou !finishrun 100% 12 01/07/2026.")
+            extra = {"completion": args[0], "sessions": int(args[1]), "started": args[2]}
+        run = run_service.finish_run(filename, self.deaths.get(filename), **extra)
+        await ctx.send(f"🏆 Run terminé ! {run['game']} ({run['completion']}) | "
+                       f"💀 {run['deaths']} morts | 🎮 {run['sessions']} sessions")
 
-        if not self._current_game_data:
-            await ctx.send("❌ Aucun jeu reconnu en cours sur la chaîne.")
-            return
 
-        # Parse les arguments : !finishrun <type> <sessions> <date_debut>
-        args = ctx.message.content.split()[1:]
-        if len(args) < 3:
-            await ctx.send(
-                "❌ Usage : !finishrun <type> <sessions> <date_debut> "
-                "— ex: !finishrun 100% 12 01/07/2026"
-            )
-            return
+def stop_with_dashboard():
+    """Bloque jusqu'à la disparition du dashboard qui a lancé ce bot, puis
+    l'arrête (voir dashboard/bot_process.py)."""
+    sys.stdin.buffer.read()
+    logger.info("👋 Dashboard fermé : le bot s'arrête.")
+    live_state.bot_stopped()
+    os._exit(0)
 
-        completion = args[0]
-        try:
-            sessions = int(args[1])
-        except ValueError:
-            await ctx.send("❌ Le nombre de sessions doit être un entier.")
-            return
-        started_on = args[2]
-        if not is_valid_date(started_on):
-            await ctx.send("❌ Date invalide, format attendu : JJ/MM/AAAA (ex: 01/07/2026).")
-            return
 
-        game_name = self._current_game_data.get("game", "Jeu inconnu")
-        deaths = self.deaths.count
+def main() -> int:
+    channel = config.get("TWITCH_CHANNEL").lstrip("#")
+    if not channel or not twitch_api.is_configured():
+        logger.error("❌ Aucun compte Twitch connecté. Lance le dashboard pour le configurer (demarrer.bat).")
+        return 1
+    if live_state.bot_status()["running"]:
+        logger.error("❌ Le bot tourne déjà : deux bots répondraient en double dans le chat.")
+        return 1
 
-        run = add_run(
-            game_name=game_name,
-            completion=completion,
-            deaths=deaths,
-            sessions=sessions,
-            started_on=started_on,
-        )
-
-        # Met à jour career.json automatiquement
-        with career_lock():
-            career = get_career()
-            career["games_finished"] = career.get("games_finished", 0) + 1
-            if completion == "100%":
-                career["games_100"] = career.get("games_100", 0) + 1
-            career["total_deaths"] = career.get("total_deaths", 0) + deaths
-            save_career(career)
-
-        _log_mod_action(ctx, f"!finishrun — {game_name} ({completion}), {deaths} morts, {sessions} sessions")
-        await ctx.send(
-            f"🏆 Run enregistré ! {game_name} | {completion} | "
-            f"💀 {deaths} morts | 🎮 {sessions} sessions | "
-            f"Terminé le {run['finished']}"
-        )
+    try:
+        token = twitch_api.access_token()
+        account = twitch_api.account()
+        # L'API exige l'identifiant de l'application qui a créé le jeton.
+        if account["client_id"] != twitch_api.client_id():
+            logger.warning("⚠️ TWITCH_CLIENT_ID ne correspond pas au jeton : corrigé dans le .env.")
+            config.save({"TWITCH_CLIENT_ID": account["client_id"]})
+        asyncio.set_event_loop(asyncio.new_event_loop())
+        StreamBot(token, channel).run()
+    except (UserError, AuthenticationError) as e:
+        message = str(e) if isinstance(e, UserError) else "Twitch refuse le jeton du bot."
+        logger.error(f"❌ {message}")
+        live_state.bot_heartbeat(connected=False, error=message)
+        return 1
+    return 0
 
 
 if __name__ == "__main__":
-    asyncio.set_event_loop(asyncio.new_event_loop())
-    bot = StreamBot()
-    bot.run()
-
+    if "--suit-le-dashboard" in sys.argv:
+        threading.Thread(target=stop_with_dashboard, daemon=True).start()
+    sys.exit(main())

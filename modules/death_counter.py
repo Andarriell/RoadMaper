@@ -1,82 +1,87 @@
 """
-Gestion du compteur de morts.
-Stockage JSON interne + .txt pour overlay OBS.
+Compteur de morts, un total par run, et le .txt lu par l'overlay OBS.
+
+Le bot et le dashboard ont chacun leur instance, dans deux process séparés.
+Aucun total n'est gardé en mémoire : le fichier d'état est la seule source de
+vérité, sinon chacun afficherait son propre compte.
 """
 
-import json
 import logging
-import os
 
-from config import DEATH_COUNT_FILE, DEATH_COUNT_STATE_FILE
+from modules import live_state
 from modules.file_lock import FileLock
+from modules.paths import DEATH_COUNT_FILE, DEATH_COUNT_STATE_FILE
+from modules.storage import read_json, write_json
 
 logger = logging.getLogger(__name__)
 
-_STATE_FILE = DEATH_COUNT_STATE_FILE
 LOCK_TIMEOUT = 5  # secondes d'attente maximum si l'autre process écrit
+_NO_RUN = ""  # morts comptées sans run en cours
 
 
 class DeathCounter:
-    """Le bot et le dashboard ont chacun leur instance, dans deux process
-    séparés. Aucun total n'est gardé en mémoire : le fichier d'état est la
-    seule source de vérité, sinon chacun afficherait son propre compte."""
-
     def __init__(self):
-        self._lock = FileLock(_STATE_FILE, timeout=LOCK_TIMEOUT)
+        self._lock = FileLock(DEATH_COUNT_STATE_FILE, timeout=LOCK_TIMEOUT)
         try:
-            with self._lock:
-                self._write_display(self._load())
+            self.refresh_display()
         except TimeoutError:
             # Verrou laissé par un crash récent : on démarre quand même, il
             # sera récupéré par FileLock une fois périmé.
             logger.warning("⚠️ Compteur de morts verrouillé au démarrage, affichage OBS non rafraîchi.")
 
-    @property
-    def count(self) -> int:
-        """Total actuel, relu sous verrou pour ne pas tomber sur un fichier
-        à moitié écrit par l'autre process."""
-        with self._lock:
-            return self._load()
+    @staticmethod
+    def _load() -> dict[str, int]:
+        data = read_json(DEATH_COUNT_STATE_FILE, {})
+        if not isinstance(data, dict):
+            return {}
+        runs = data.get("runs")
+        if isinstance(runs, dict):
+            return {k: v for k, v in runs.items() if isinstance(v, int)}
+        # Ancien format : un seul total, sans savoir à quel run il appartient.
+        return {_NO_RUN: data["count"]} if isinstance(data.get("count"), int) else {}
 
-    def _load(self) -> int:
-        if os.path.exists(_STATE_FILE):
-            try:
-                with open(_STATE_FILE, "r") as f:
-                    data = json.load(f)
-                    return int(data.get("count", 0))
-            except (json.JSONDecodeError, ValueError, OSError):
-                logger.warning(f"⚠️ {_STATE_FILE} corrompu, compteur remis à 0.")
-                return 0
-        return 0
-
-    def _save(self, value: int):
-        try:
-            with open(_STATE_FILE, "w") as f:
-                json.dump({"count": value}, f)
-        except OSError as e:
-            logger.warning(f"⚠️ Impossible d'écrire {_STATE_FILE} : {e}")
-
-    def _write_display(self, value: int):
+    @staticmethod
+    def _write_display(value: int):
         try:
             with open(DEATH_COUNT_FILE, "w") as f:
                 f.write(str(value))
         except OSError as e:
             logger.warning(f"⚠️ Impossible d'écrire {DEATH_COUNT_FILE} : {e}")
 
-    def _update(self, compute) -> int:
+    def refresh_display(self):
+        """À appeler quand le run en cours change : OBS affiche alors son total."""
+        with self._lock:
+            self._write_display(self._load().get(live_state.current_file() or _NO_RUN, 0))
+
+    @property
+    def count(self) -> int:
+        """Morts du run en cours."""
+        return self.get(live_state.current_file())
+
+    def get(self, filename: str | None) -> int:
+        return self._load().get(filename or _NO_RUN, 0)
+
+    def all(self) -> dict[str, int]:
+        return self._load()
+
+    def _update(self, compute, filename: str | None) -> int:
         """Lecture-modification-écriture sous un seul verrou. Le fichier OBS est
         écrit sous ce même verrou, pour ne jamais afficher un total dépassé."""
+        current = live_state.current_file()
+        key = (current if filename is None else filename) or _NO_RUN
         with self._lock:
-            value = compute(self._load())
-            self._save(value)
-            self._write_display(value)
-        return value
+            counts = self._load()
+            counts[key] = max(0, compute(counts.get(key, 0)))
+            write_json(DEATH_COUNT_STATE_FILE, {"runs": counts})
+            if key == (current or _NO_RUN):
+                self._write_display(counts[key])
+        return counts[key]
 
-    def increment(self) -> int:
-        return self._update(lambda n: n + 1)
+    def increment(self, filename: str | None = None) -> int:
+        return self._update(lambda n: n + 1, filename)
 
-    def decrement(self) -> int:
-        return self._update(lambda n: max(0, n - 1))
+    def decrement(self, filename: str | None = None) -> int:
+        return self._update(lambda n: n - 1, filename)
 
-    def reset(self):
-        self._update(lambda n: 0)
+    def reset(self, filename: str | None = None) -> int:
+        return self._update(lambda n: 0, filename)

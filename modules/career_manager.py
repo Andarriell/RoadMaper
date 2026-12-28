@@ -1,87 +1,86 @@
 """
-Gestion de la carrière du streamer.
-Couvre career.json, legacy.json et roadmap.json.
+Le parcours de la chaîne : stats globales (career.json), runs terminés
+(legacy.json) et jeux prévus (roadmap.json).
 """
 
-import json
-import logging
-import os
 from datetime import datetime
 
+from modules.chrono import format_ms
+from modules.errors import UserError
 from modules.file_lock import FileLock
+from modules.paths import CAREER_FILE, LEGACY_FILE, ROADMAP_FILE
+from modules.run_model import DATE_FORMAT
+from modules.storage import read_json, write_json
 
-logger = logging.getLogger(__name__)
-
-BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DATA_DIR = os.path.join(BASE_DIR, "data")
-
-CAREER_FILE  = os.path.join(DATA_DIR, "career.json")
-LEGACY_FILE  = os.path.join(DATA_DIR, "legacy.json")
-ROADMAP_FILE = os.path.join(DATA_DIR, "roadmap.json")
+_COUNTERS = ("games_finished", "games_100", "bosses_defeated", "total_deaths", "stream_hours")
+ROADMAP_STATUSES = {"termine": "✅", "en_cours": "🎮", "prevu": "⬜"}
 
 
 def career_lock() -> FileLock:
-    """Verrou à tenir pendant tout cycle lecture-modification-écriture sur career.json
-    (le bot et le dashboard peuvent y écrire en même temps)."""
     return FileLock(CAREER_FILE)
 
 
 def legacy_lock() -> FileLock:
-    """Idem pour legacy.json."""
     return FileLock(LEGACY_FILE)
 
 
 def roadmap_lock() -> FileLock:
-    """Idem pour roadmap.json."""
     return FileLock(ROADMAP_FILE)
-
-
-# ── Helpers génériques ────────────────────────────────────────────────────────
-
-def _load(path: str) -> dict:
-    try:
-        with open(path, "r", encoding="utf-8") as f:
-            return json.load(f)
-    except FileNotFoundError:
-        return {}
-    except json.JSONDecodeError as e:
-        logger.warning(f"⚠️ {path} corrompu ({e}), traité comme vide.")
-        return {}
-
-
-def _save(path: str, data: dict):
-    with open(path, "w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False, indent=4)
 
 
 # ── Carrière ──────────────────────────────────────────────────────────────────
 
 def get_career() -> dict:
-    return _load(CAREER_FILE)
+    """Toujours complet, y compris sur une installation neuve sans fichier."""
+    return {"started": "", **dict.fromkeys(_COUNTERS, 0), "current_project": "", **(read_json(CAREER_FILE, {}) or {})}
 
 
-def save_career(data: dict):
-    _save(CAREER_FILE, data)
+def update_career(field: str, value):
+    if field in _COUNTERS:
+        if not isinstance(value, int) or isinstance(value, bool) or not 0 <= value <= 10_000_000:
+            raise UserError("Il faut un nombre entier positif.")
+    elif field in ("started", "current_project"):
+        if not isinstance(value, str) or len(value) > 100:
+            raise UserError("Texte trop long (100 caractères maximum).")
+        value = " ".join(value.split())
+    else:
+        raise UserError("Ce champ n'est pas modifiable.")
+    with career_lock():
+        career = get_career()
+        career[field] = value
+        write_json(CAREER_FILE, career)
+    return value
 
 
-def format_carriere(career: dict) -> str:
-    lines = [
-        f"🏆 Carrière d'Andarriell | "
-        f"Streamer depuis {career.get('started','?')}",
-        f"🎮 Jeux terminés : {career.get('games_finished', 0)} | "
-        f"💯 100% : {career.get('games_100', 0)} | "
-        f"👹 Boss vaincus : {career.get('bosses_defeated', 0)} | "
-        f"💀 Morts totales : {career.get('total_deaths', 0)} | "
-        f"⏱️ Heures de stream : {career.get('stream_hours', 0)}h | "
-        f"🔥 Projet actuel : {career.get('current_project', '?')}"
+def record_finished_run(deaths: int, completed_100: bool):
+    with career_lock():
+        career = get_career()
+        career["games_finished"] += 1
+        career["games_100"] += 1 if completed_100 else 0
+        career["total_deaths"] += deaths
+        write_json(CAREER_FILE, career)
+
+
+def format_carriere(career: dict, channel: str) -> str:
+    parts = [f"🏆 {channel}"]
+    if career.get("started"):
+        parts.append(f"En stream depuis {career['started']}")
+    parts += [
+        f"🎮 Jeux terminés : {career['games_finished']}",
+        f"💯 100 % : {career['games_100']}",
+        f"👹 Boss vaincus : {career['bosses_defeated']}",
+        f"💀 Morts : {career['total_deaths']}",
     ]
-    return " — ".join(lines)
+    if career.get("stream_hours"):
+        parts.append(f"⏱️ {career['stream_hours']} h de stream")
+    if career.get("current_project"):
+        parts.append(f"🔥 En ce moment : {career['current_project']}")
+    return " | ".join(parts)
 
 
-# ── Legacy ────────────────────────────────────────────────────────────────────
+# ── Runs terminés ─────────────────────────────────────────────────────────────
 
-def is_valid_date(date_str, fmt: str = "%d/%m/%Y") -> bool:
-    """Valide une date au format JJ/MM/AAAA (format attendu pour 'started_on')."""
+def is_valid_date(date_str, fmt: str = DATE_FORMAT) -> bool:
     if not isinstance(date_str, str):
         return False
     try:
@@ -92,108 +91,87 @@ def is_valid_date(date_str, fmt: str = "%d/%m/%Y") -> bool:
 
 
 def get_legacy() -> dict:
-    return _load(LEGACY_FILE)
+    data = read_json(LEGACY_FILE, {}) or {}
+    data.setdefault("runs", [])
+    return data
 
 
-def save_legacy(data: dict):
-    _save(LEGACY_FILE, data)
-
-
-def add_run(game_name: str, completion: str, deaths: int,
-            sessions: int, started_on: str) -> dict:
-    """
-    Ajoute un run terminé dans legacy.json.
-    Retourne le run ajouté.
-    """
+def add_run(game_name: str, completion: str, deaths: int, sessions: int, started_on: str,
+            time_ms: int | None = None, attempts: int | None = None) -> dict:
     run = {
-        "game":       game_name,
-        "completion": completion,           # "100%", "Histoire", etc.
-        "finished":   datetime.now().strftime("%d/%m/%Y"),
-        "started":    started_on,
-        "deaths":     deaths,
-        "sessions":   sessions,
+        "game": game_name,
+        "completion": completion,
+        "finished": datetime.now().strftime(DATE_FORMAT),
+        "started": started_on,
+        "deaths": deaths,
+        "sessions": sessions,
     }
+    if time_ms is not None:
+        run["time_ms"] = time_ms
+    if attempts:
+        run["attempts"] = attempts
     with legacy_lock():
-        # Recharge sous verrou : le bot (!finishrun) et le dashboard
-        # peuvent appeler add_run() en même temps.
         legacy = get_legacy()
-        runs = legacy.get("runs", [])
-        runs.append(run)
-        legacy["runs"] = runs
-        save_legacy(legacy)
+        legacy["runs"].append(run)
+        write_json(LEGACY_FILE, legacy)
     return run
 
 
-def format_legacy(legacy: dict, limit: int = 3) -> str:
+def format_legacy(legacy: dict, channel: str, limit: int = 3) -> str:
     runs = legacy.get("runs", [])
     if not runs:
-        return "📜 Aucun run terminé pour l'instant — le palmarès se construit stream après stream !"
-
-    recent = runs[-limit:][::-1]  # Les N derniers, du plus récent au plus ancien
-    parts = ["📜 Legacy d'Andarriell"]
-    for r in recent:
-        parts.append(
-            f"🏆 {r['game']} ({r['completion']}) | "
-            f"Terminé le {r['finished']} | "
-            f"💀 {r['deaths']} morts | "
-            f"🎮 {r['sessions']} sessions"
-        )
+        return "📜 Aucun run terminé pour l'instant, le palmarès se construit stream après stream !"
+    parts = [f"📜 Runs terminés de {channel}"]
+    for r in runs[-limit:][::-1]:
+        details = [f"🏆 {r['game']} ({r['completion']})"]
+        if r.get("time_ms") is not None:
+            details.append(f"⏱️ {format_ms(r['time_ms'])}")
+        details += [f"💀 {r['deaths']}", f"terminé le {r['finished']}"]
+        parts.append(", ".join(details))
     if len(runs) > limit:
-        parts.append(f"… et {len(runs) - limit} run(s) de plus dans l'histoire !")
-    return " ▸ ".join(parts)
+        parts.append(f"et {len(runs) - limit} autre(s)")
+    return " | ".join(parts)
 
 
-# ── Roadmap ───────────────────────────────────────────────────────────────────
+# ── Jeux prévus ───────────────────────────────────────────────────────────────
 
 def get_roadmap() -> dict:
-    return _load(ROADMAP_FILE)
+    data = read_json(ROADMAP_FILE, {}) or {}
+    data.setdefault("games", [])
+    return data
 
 
-def save_roadmap(data: dict):
-    _save(ROADMAP_FILE, data)
+def save_roadmap(payload) -> dict:
+    data = {"games": clean_roadmap(payload)}
+    with roadmap_lock():
+        write_json(ROADMAP_FILE, data)
+    return data
 
 
-_VALID_ROADMAP_STATUSES = {"termine", "en_cours", "prevu"}
+def clean_roadmap(payload) -> list[dict]:
+    games = payload.get("games") if isinstance(payload, dict) else None
+    if not isinstance(games, list) or len(games) > 200:
+        raise UserError("Liste de jeux invalide.")
+    cleaned = []
+    for g in games:
+        name = g.get("name") if isinstance(g, dict) else None
+        if not isinstance(name, str) or not name.strip() or len(name) > 100:
+            raise UserError("Chaque jeu prévu doit avoir un nom (100 caractères maximum).")
+        if g.get("status") not in ROADMAP_STATUSES:
+            raise UserError(f"Statut inconnu pour « {name} ».")
+        kind = g.get("type") or ""
+        if not isinstance(kind, str) or len(kind) > 40:
+            raise UserError(f"Type trop long pour « {name} ».")
+        cleaned.append({"name": name.strip(), "status": g["status"], "type": kind.strip()})
+    return cleaned
 
 
-def validate_roadmap(payload) -> str | None:
-    """Valide la structure d'un payload roadmap avant écriture.
-    Retourne un message d'erreur, ou None si le payload est valide."""
-    if not isinstance(payload, dict):
-        return "Le payload doit être un objet JSON."
-    games = payload.get("games")
-    if not isinstance(games, list):
-        return "Le champ 'games' doit être une liste."
-    for i, g in enumerate(games):
-        if not isinstance(g, dict):
-            return f"L'entrée {i} doit être un objet JSON."
-        if not isinstance(g.get("name"), str) or not g["name"].strip():
-            return f"L'entrée {i} doit avoir un champ 'name' non vide."
-        if g.get("status") not in _VALID_ROADMAP_STATUSES:
-            valid = ", ".join(sorted(_VALID_ROADMAP_STATUSES))
-            return f"L'entrée {i} a un statut invalide : {g.get('status')!r} (attendu : {valid})."
-    return None
-
-
-def format_roadmap(roadmap: dict) -> str:
+def format_roadmap(roadmap: dict, channel: str) -> str:
     games = roadmap.get("games", [])
     if not games:
-        return "🗺️ Roadmap vide — tout est possible !"
-
-    STATUS_EMOJI = {
-        "termine":  "✅",
-        "en_cours": "🎮",
-        "prevu":    "⬜",
-    }
-
-    parts = ["🗺️ Roadmap d'Andarriell"]
+        return "🗺️ Aucun jeu prévu pour l'instant, tout est possible !"
+    parts = [f"🗺️ Prévu chez {channel}"]
     for g in games:
-        emoji = STATUS_EMOJI.get(g.get("status", "prevu"), "⬜")
-        type_label = g.get("type", "")
-        name = g.get("name", "?")
-        entry = f"{emoji} {name}"
-        if type_label:
-            entry += f" ({type_label})"
-        parts.append(entry)
-
+        kind = f" ({g['type']})" if g.get("type") else ""
+        parts.append(f"{ROADMAP_STATUSES.get(g.get('status'), '⬜')} {g.get('name', '?')}{kind}")
     return " | ".join(parts)

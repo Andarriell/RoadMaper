@@ -1,12 +1,18 @@
 # Secrets
 .env
 
+# Tout ce qui appartient au streamer : runs, réglages, carrière, jetons, logo.
+# Rien de ce dossier ne doit être publié ni écrasé par une mise à jour.
+userdata/
+
 # Python
 __pycache__/
 *.pyc
+.venv/
 
-# IDE
+# IDE et outils
 .idea/
+.claude/
 
 # Tests
 .pytest_cache/
@@ -20,13 +26,9 @@ timer_state.txt
 death_count.txt
 death_count_state.json
 
-# Verrous inter-processus
+# Verrous inter-processus et écritures en cours
 *.lock
+*.tmp
 
-# Données personnelles de progression (morts, succès débloqués, historique de
-# runs, stats de carrière) — propres à un streamer donné, pas au projet.
-# game_mapping.json reste suivi : ce n'est qu'une structure nom->fichier.
-data/games/*.json
-data/career.json
-data/legacy.json
-data/roadmap.json
+# Ancien emplacement des données, copié dans userdata/ au premier lancement
+data/
