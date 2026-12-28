@@ -1,5 +1,6 @@
 @import url("route.css");
 @import url("decor.css");
+@import url("alert.css");
 
 /* Les couleurs, polices et angles viennent du thème choisi par le streamer
    (variables posées dans la page). Toutes les nuances en sont déduites ici. */
@@ -174,6 +175,16 @@ input[type=number] { font-variant-numeric: tabular-nums; }
 .dialog h2 { margin-bottom: 16px; }
 .dialog p { margin-bottom: 14px; }
 .dialog fieldset { margin-bottom: 16px; }
+.dialog.wide { width: min(980px, calc(100vw - 32px)); }
+.two { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr)); gap: 0 32px; }
+/* Aperçu d'une alerte, à l'échelle : 35 em font la hauteur de la source OBS conseillée. */
+.stage { container-type: size; height: 220px; margin-bottom: 12px; overflow: hidden; border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--bg); }
+.dialog .stage .alert { font-size: calc(100cqh / 35); }
+.dialog .stage p { margin: 0; }
+.stage-actions { margin-bottom: 18px; }
+.pick select { flex: 1 1 180px; width: auto; }
+.thumb { flex: none; width: 42px; height: 42px; object-fit: contain; }
+.row > .start { margin-right: auto; }
 .dialog progress { display: block; width: 100%; height: 12px; margin-bottom: 20px; accent-color: var(--accent); }
 
 /* ── En direct : le run ────────────────────────────────────────────────── */
@@ -350,6 +361,8 @@ summary { padding: 6px 0; font-weight: 600; cursor: pointer; }
 .howto { padding-left: 22px; display: grid; gap: 10px; margin: 14px 0; }
 .howto .row { margin-top: 8px; }
 .overlay-page h2 { margin-bottom: 14px; }
+.overlay-page .below p:not(.field p) { margin-bottom: 14px; }
+.overlay-page p + h2 { margin-top: 32px; }
 
 /* ── Paramètres ────────────────────────────────────────────────────────── */
 .settings { display: grid; grid-template-columns: 200px minmax(0, 860px); gap: 24px 56px; }
@@ -399,6 +412,10 @@ td input[type=number] { width: 84px; min-height: 34px; }
 .commands input:not([type=checkbox]) { min-height: 34px; padding: 3px 8px; }
 .command input[type=text] { font-weight: 600; }
 .commands td:nth-child(3) { white-space: nowrap; }
+.commands .effect { width: 128px; }
+.alert-button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; white-space: nowrap; }
+.alert-button:not(.set) { border-style: dashed; color: var(--muted); }
+.alert-button img { width: 22px; height: 22px; object-fit: contain; }
 .commands td:last-child { width: 32px; padding-right: 0; }
 .commands thead td { border-top: 0; }
 .device-code { font: 600 3.5rem/1.2 var(--font-title); letter-spacing: 0.08em; color: var(--accent); margin: 8px 0 16px; }
@@ -445,9 +462,10 @@ td input[type=number] { width: 84px; min-height: 34px; }
 @media (max-width: 560px) {
   .commands, .commands tbody { display: block; }
   .commands thead { display: none; }
-  .commands tr { display: grid; grid-template-columns: minmax(0, 1fr) auto 32px; align-items: center; gap: 2px 8px; padding: 8px 0; border-top: 1px solid var(--line); }
+  .commands tr { display: grid; grid-template-columns: minmax(0, 1fr) auto 32px; align-items: center; gap: 6px 8px; padding: 8px 0; border-top: 1px solid var(--line); }
   .commands td { padding: 0; border: 0; }
-  .commands td:nth-child(2) { grid-column: 1 / -1; order: 1; padding-left: 32px; color: var(--muted); font-size: 0.9375rem; }
+  .commands td:nth-child(2) { grid-column: 1; order: 1; padding-left: 32px; color: var(--muted); font-size: 0.9375rem; }
+  .commands .effect { grid-column: 2 / -1; order: 2; width: auto; text-align: right; }
   .commands td:last-child { grid-column: 3; }
 }
 @media (prefers-reduced-motion: reduce) {

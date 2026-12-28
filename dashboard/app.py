@@ -12,14 +12,14 @@ import sys
 from datetime import timedelta
 
 from flask import Flask, jsonify, render_template
-from werkzeug.exceptions import HTTPException
+from werkzeug.exceptions import HTTPException, RequestEntityTooLarge
 
 # Permet d'importer depuis la racine du projet.
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import config  # noqa: E402
-from dashboard import auth, routes_channel, routes_desktop, routes_overlay, routes_runs, routes_settings  # noqa: E402
-from modules import hotkeys, private_store  # noqa: E402
+from dashboard import auth, routes_alerts, routes_channel, routes_desktop, routes_overlay, routes_runs, routes_settings  # noqa: E402
+from modules import alerts, hotkeys, media, private_store  # noqa: E402
 from modules import settings_manager as sm  # noqa: E402
 from modules.version import VERSION  # noqa: E402
 from modules.errors import UserError  # noqa: E402
@@ -54,7 +54,7 @@ def create_app() -> Flask:
     # doivent trier les clés.
     app.json.sort_keys = False
     app.jinja_env.policies["json.dumps_kwargs"] = {"sort_keys": False}
-    for module in (auth, routes_runs, routes_channel, routes_settings, routes_overlay, routes_desktop):
+    for module in (auth, routes_runs, routes_channel, routes_settings, routes_overlay, routes_alerts, routes_desktop):
         app.register_blueprint(module.bp)
 
     @app.context_processor
@@ -74,11 +74,14 @@ def create_app() -> Flask:
             "overlay_key": private_store.overlay_key(),
             "desktop": config.DESKTOP,
             "version": VERSION,
+            "media": media.list_files(),
             "catalog": {
                 "run_types": RUN_TYPES, "modules": MODULES, "presets": sm.PRESETS, "fonts": sm.FONTS,
                 "shapes": sm.SHAPES, "decors": sm.DECORS, "sections": sm.SECTIONS, "overlay_parts": sm.OVERLAY_PARTS,
                 "overlay_layouts": sm.OVERLAY_LAYOUTS,
                 "hotkeys": {"actions": hotkeys.ACTIONS, "keys": {code: name for name, code in hotkeys.KEYS.items()}},
+                "alerts": {"images": alerts.IMAGES, "sounds": alerts.SOUNDS, "limits": alerts.LIMITS, "max_text": alerts.MAX_TEXT,
+                           "max_file": media.MAX_SIZE},
                 "commands": {k: {"label": d, "mod": m} for k, (d, m, _) in sm.COMMANDS.items()},
             },
         })
@@ -102,6 +105,8 @@ def create_app() -> Flask:
 
     @app.errorhandler(Exception)
     def unexpected(e):
+        if isinstance(e, RequestEntityTooLarge):
+            return jsonify({"error": "Fichier trop lourd."}), e.code
         if isinstance(e, HTTPException):
             return jsonify({"error": e.description}), e.code
         logger.exception("⚠️ Erreur inattendue dans le dashboard")

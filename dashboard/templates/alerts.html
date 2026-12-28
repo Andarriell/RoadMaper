@@ -1,0 +1,12 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <title>Alertes | RoadMaper</title>
+  {% include "_head.html" %}
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/alerts.css') }}">
+</head>
+<body>
+  <div class="alert" id="alerte" hidden></div>
+  <script type="module" src="{{ url_for('static', filename='js/alerts.js') }}"></script>
+</body>
+</html>

@@ -8,16 +8,13 @@ from flask import Blueprint, jsonify, request, send_from_directory
 import config
 from dashboard import bot_process
 from dashboard.web import body
-from modules import live_state, private_store, settings_manager as sm, steam_manager, twitch_api
+from modules import live_state, media, private_store, settings_manager as sm, steam_manager, twitch_api
 from modules.errors import UserError
 from modules.paths import BRANDING_DIR
 
 bp = Blueprint("settings", __name__)
 
 MAX_LOGO = 2 * 1024 * 1024
-# Type réel lu dans les premiers octets : l'extension ne prouve rien. Le SVG est
-# exclu, il peut contenir du script.
-_SIGNATURES = ((b"\x89PNG\r\n\x1a\n", "png"), (b"\xff\xd8\xff", "jpg"), (b"GIF87a", "gif"), (b"GIF89a", "gif"))
 
 _device_login: dict = {}
 
@@ -27,20 +24,14 @@ def api_settings():
     return jsonify(sm.save_settings(body()))
 
 
-def _image_type(head: bytes) -> str | None:
-    if head[:4] == b"RIFF" and head[8:12] == b"WEBP":
-        return "webp"
-    return next((ext for magic, ext in _SIGNATURES if head.startswith(magic)), None)
-
-
 @bp.post("/api/settings/logo")
 def api_logo():
     file = request.files.get("logo")
     content = file.read(MAX_LOGO + 1) if file else b""
     if len(content) > MAX_LOGO:
         raise UserError("Image trop lourde : 2 Mo maximum.")
-    ext = _image_type(content)
-    if not ext:
+    ext = media.file_type(content)
+    if ext not in media.IMAGE_TYPES:
         raise UserError("Choisis une image PNG, JPG, GIF ou WebP.")
     _delete_logo()
     filename = f"logo.{ext}"

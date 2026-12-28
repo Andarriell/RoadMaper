@@ -256,6 +256,9 @@ La page **Overlay OBS** montre un aperçu, donne le lien à coller dans une sour
 Navigateur et les dimensions à saisir. Ce lien permet seulement de lire
 l'overlay ; s'il a été vu en stream, crée-en un nouveau au même endroit.
 
+L'image et le son des commandes passent par une deuxième source Navigateur, « Alertes ».
+Son lien, ses dimensions et un exemple pour la placer sont plus bas sur la même page.
+
 Le fichier `death_count.txt` reste utilisable comme source texte.
 
 ## Commandes du chat
@@ -302,11 +305,25 @@ de ton choix, par exemple `!discord` avec le lien de ton serveur. Tu choisis qui
 l'utiliser et son délai. Dans la réponse, `{pseudo}`, `{jeu}` et `{morts}` sont remplacés
 par le pseudo du viewer, le jeu en cours et le nombre de morts.
 
+### Une image et un son
+
+Chaque commande, celles de RoadMaper comme les tiennes, peut montrer une image et un
+texte et jouer un son sur ton stream. Dans la page **Commandes**, clique sur **Ajouter**,
+colonne **Image et son**. RoadMaper fournit 16 images et 12 sons ; tu peux ajouter les
+tiens (PNG, JPG, WebP, GIF, MP3, OGG ou WAV, 10 Mo au plus).
+
+- Une commande que tu crées peut se passer de réponse, et jouer seulement un son.
+- Les alertes passent l'une après l'autre, avec cinq en attente au plus.
+- Une commande refusée, éteinte ou encore en délai ne montre rien. Pour éviter les
+  abus, garde un délai sur celles des viewers.
+- Vérifie que tu as le droit de diffuser les images et les sons que tu ajoutes.
+
 ### Avec WizeBot
 
-RoadMaper ne joue pas de son. Si tu utilises aussi WizeBot, les deux bots peuvent
-réagir à la même commande : RoadMaper fait l'action, WizeBot joue le son ou envoie
-son message. Il suffit que le mot soit le même des deux côtés. Si tu as déjà une
+Si tu utilises aussi WizeBot, les deux bots peuvent réagir à la même commande :
+RoadMaper fait l'action, WizeBot joue son effet ou envoie son message. Il suffit que
+le mot soit le même des deux côtés. Choisis lequel des deux joue le son : si tu en mets
+un partout, tu entendras les deux. Si tu as déjà une
 commande dans WizeBot, écris son mot dans la page **Commandes** : tu n'as rien à refaire
 dans WizeBot. Sinon, par exemple pour un son à chaque mort :
 
@@ -359,6 +376,8 @@ python -m pytest
 | `dashboard/static/js/decor.js` | Décors animés des thèmes |
 | `modules/run_model.py` | Types de run et champs modifiables |
 | `modules/settings_manager.py` | Thèmes, sections, commandes et leurs délais |
+| `modules/alerts.py`, `modules/media.py` | Images et sons des commandes, et fichiers ajoutés par le streamer |
+| `dashboard/static/js/sounds.js`, `dashboard/static/alertes/` | Sons fabriqués par le navigateur, et dessins fournis |
 | `modules/paths.py` | Emplacement de chaque fichier |
 
 Le bot et le dashboard sont deux process qui partagent les fichiers de

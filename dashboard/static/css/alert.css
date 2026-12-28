@@ -1,0 +1,32 @@
+/* Une alerte : l'image, puis le texte. Tout est en « em » : la page OBS et
+   l'aperçu du dashboard ne changent que la taille de base. */
+.alert { --size: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.9em; height: 100%; padding: 0.6em; text-align: center; animation: alert-in 0.34s cubic-bezier(0.2, 1.5, 0.4, 1) both; }
+.alert[hidden] { display: none; }
+/* L'image se réduit si la source est trop petite, le texte reste entier. */
+.alert img { flex: 0 1 calc(15em * var(--size)); min-height: 0; max-width: 100%; aspect-ratio: 1; object-fit: contain; image-rendering: pixelated; }
+.alert img:not(.photo) { filter: drop-shadow(0.22em 0 0 #fff) drop-shadow(-0.22em 0 0 #fff) drop-shadow(0 0.22em 0 #fff) drop-shadow(0 -0.22em 0 #fff) drop-shadow(0 0.7em 1em rgb(0 0 0 / 0.55)); }
+.alert img.photo { aspect-ratio: auto; image-rendering: auto; }
+.alert p { position: relative; isolation: isolate; flex: none; max-width: 100%; margin: 0; padding: 0.32em 0.8em 0.37em; border-radius: var(--radius-lg); background: color-mix(in srgb, var(--bg) 88%, transparent); color: var(--text); font: 600 1.9em/1.15 var(--font-title); font-synthesis-weight: none; overflow-wrap: anywhere; text-wrap: balance; }
+.alert p::before { content: ''; position: absolute; inset: 0; z-index: -1; border-radius: inherit; background: var(--ambiance, none); box-shadow: var(--contour, none); }
+
+.alert.leaving { animation: alert-out 0.24s ease-in both; }
+.alert .shake { animation: shake 0.5s steps(6) 0.15s 2; }
+.alert .burn { transform-origin: 50% 100%; animation: burn 0.42s steps(3) infinite alternate; }
+.alert .jump { animation: jump 0.5s cubic-bezier(0.3, 0, 0.6, 1) 0.3s 4 alternate; }
+.alert .float { animation: float 2.2s ease-in-out infinite alternate; }
+.alert .beat { animation: beat 0.9s ease-in-out 0.2s infinite; }
+.alert .spin { animation: spin 0.9s steps(8) 0.1s 3; }
+.alert .roll { animation: roll 0.8s steps(8) both; }
+.alert .slash { transform-origin: 10% 90%; animation: slash 0.45s cubic-bezier(0.3, 0, 0.1, 1) 0.12s both; }
+.alert .drop { animation: drop 0.5s cubic-bezier(0.5, 0, 0.9, 0.6) both; }
+@keyframes alert-in { from { opacity: 0; scale: 0.5; } }
+@keyframes alert-out { to { opacity: 0; scale: 0.8; } }
+@keyframes shake { 20% { transform: translateX(-0.7em) rotate(-4deg); } 60% { transform: translateX(0.7em) rotate(4deg); } }
+@keyframes burn { to { transform: scale(0.95, 1.09); } }
+@keyframes jump { to { transform: translateY(-1.1em); } }
+@keyframes float { from { transform: translateY(0.35em); } to { transform: translateY(-0.35em); } }
+@keyframes beat { 0%, 40%, 100% { transform: scale(1); } 15% { transform: scale(1.14); } 28% { transform: scale(1.02); } 34% { transform: scale(1.1); } }
+@keyframes spin { 50% { transform: scaleX(0.08); } }
+@keyframes roll { from { transform: translateX(-9em) rotate(-540deg); } }
+@keyframes slash { from { transform: rotate(-70deg); } 60% { transform: rotate(22deg); } to { transform: none; } }
+@keyframes drop { from { transform: translateY(-22em); } 80% { transform: translateY(0) scale(1.08, 0.9); } }

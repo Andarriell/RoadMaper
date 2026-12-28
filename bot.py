@@ -20,7 +20,7 @@ from twitchio.errors import AuthenticationError
 from twitchio.ext import commands
 
 import config
-from modules import career_manager as career
+from modules import alerts, career_manager as career
 from modules import chrono, game_manager, live_state, run_formatter, run_service, twitch_api
 from modules.death_counter import DeathCounter
 from modules.errors import UserError
@@ -144,6 +144,17 @@ class StreamBot(commands.Bot):
                 key = word
         return self.commands.get(key)
 
+    async def event_command_complete(self, ctx: commands.Context):
+        """Lance l'image et le son de la commande. twitchio n'appelle cette méthode que
+        si elle a réussi : une commande refusée ne montre rien sur le stream."""
+        alert = self._options(ctx.command)[2].get("alert")
+        if not alert or getattr(ctx, "without_alert", False):
+            return
+        try:
+            alerts.push(alert, self._fill(alert["text"], ctx))
+        except OSError as e:  # TimeoutError compris : la commande, elle, a déjà répondu
+            logger.warning(f"⚠️ Alerte non envoyée à OBS : {e}")
+
     async def event_command_error(self, ctx: commands.Context, error: Exception):
         # Commande d'un autre bot, désactivée, ou encore en délai : silence.
         if isinstance(error, (commands.CommandNotFound, commands.CheckFailure)):
@@ -167,12 +178,7 @@ class StreamBot(commands.Bot):
         écoulé ? Enregistré comme « check » de twitchio, seul mécanisme qui
         empêche vraiment l'exécution (une erreur dans global_before_invoke est
         loguée, mais la commande s'exécute quand même)."""
-        if custom := getattr(ctx.command, "custom", None):
-            # Préfixe : son nom peut être celui d'une de nos clés, qui a son propre délai.
-            name, mod_only, options = f"perso {ctx.command.name}", custom["mod"], custom
-        else:
-            name = "add" if ctx.command.name in COUNTER_SHORTCUTS else ctx.command.name
-            mod_only, options = COMMANDS[name][1], load_settings()["chat"]["commands"][name]
+        name, mod_only, options = self._options(ctx.command)
         if not options["enabled"]:
             raise commands.CheckFailure(f"!{name} désactivée")
         if is_mod(ctx):
@@ -185,6 +191,15 @@ class StreamBot(commands.Bot):
             raise UserError("Cette commande est réservée aux modérateurs.")
         self._check_cooldown(name, options["cooldown"])
         return True
+
+    @staticmethod
+    def _options(command: commands.Command) -> tuple[str, bool, dict]:
+        """Nom interne d'une commande, si elle est réservée aux modérateurs, et ses réglages."""
+        if custom := getattr(command, "custom", None):
+            # Préfixe : son nom peut être celui d'une de nos clés, qui a son propre délai.
+            return f"perso {command.name}", custom["mod"], custom
+        name = "add" if command.name in COUNTER_SHORTCUTS else command.name
+        return name, COMMANDS[name][1], load_settings()["chat"]["commands"][name]
 
     def _check_cooldown(self, key: str, seconds: int):
         now = time.monotonic()
@@ -212,12 +227,17 @@ class StreamBot(commands.Bot):
     def args(ctx: commands.Context) -> list[str]:
         return ctx.message.content.split()[1:]
 
-    async def _custom_reply(self, ctx: commands.Context):
-        """Répond le texte d'une commande créée par le streamer. Un seul passage :
-        un nom de jeu qui contiendrait {pseudo} n'est pas remplacé à son tour."""
+    def _fill(self, text: str, ctx: commands.Context) -> str:
+        """Remplace {pseudo}, {jeu} et {morts} dans un texte du streamer. Un seul
+        passage : un nom de jeu qui contiendrait {pseudo} n'est pas remplacé à son tour."""
         data = game_manager.load_game(live_state.current_file())
         values = {"pseudo": ctx.author.name, "jeu": data["game"] if data else "aucun jeu", "morts": self.deaths.count}
-        await self.say(ctx, re.sub(r"\{(pseudo|jeu|morts)\}", lambda m: str(values[m[1]]), ctx.command.custom["reply"]))
+        return re.sub(r"\{(pseudo|jeu|morts)\}", lambda m: str(values[m[1]]), text)
+
+    async def _custom_reply(self, ctx: commands.Context):
+        # Sans réponse, la commande ne fait que montrer son image et jouer son son.
+        if ctx.command.custom["reply"]:
+            await self.say(ctx, self._fill(ctx.command.custom["reply"], ctx))
 
     # ─── Commandes pour tous ─────────────────────────────────────────────────
 
@@ -290,6 +310,7 @@ class StreamBot(commands.Bot):
         if added:
             await ctx.send(f"⏳ @{ctx.author.name} a prolongé le timer ! Temps restant : {left} min")
         else:
+            ctx.without_alert = True  # rien n'a été ajouté
             await ctx.send(f"⏳ @{ctx.author.name} Le timer est déjà au maximum ({left} min).")
 
     @commands.command(name="nightmare")
@@ -304,9 +325,11 @@ class StreamBot(commands.Bot):
             # Pas de run, ou run terminé : l'expliquer une fois suffit.
             self._check_cooldown("refus nightmare", REFUSAL_COOLDOWN)
             raise
-        if new:
-            label = load_settings()["chat"]["nightmare"]["label"]
-            await ctx.send(f"😈 @{ctx.author.name} demande le mode {label} !")
+        if not new:
+            ctx.without_alert = True
+            return
+        label = load_settings()["chat"]["nightmare"]["label"]
+        await ctx.send(f"😈 @{ctx.author.name} demande le mode {label} !")
 
     # ─── Commandes des modérateurs ───────────────────────────────────────────
 

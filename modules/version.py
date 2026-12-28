@@ -15,7 +15,7 @@ logger = logging.getLogger(__name__)
 
 # Seul endroit à changer pour une nouvelle version : le .exe, l'installateur et
 # la recherche de mise à jour le lisent ici.
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 
 _REPO_URL = "https://github.com/Andarriell/RoadMaper"
 DOWNLOAD_URL = f"{_REPO_URL}/releases/latest"

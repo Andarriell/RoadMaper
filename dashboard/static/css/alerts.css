@@ -1,0 +1,7 @@
+@import url("decor.css");
+@import url("alert.css");
+
+/* Source OBS « Alertes » : page transparente, l'alerte est au centre. */
+*, *::before, *::after { box-sizing: border-box; }
+html { background: transparent; font-size: 20px; }
+body { height: 100vh; margin: 0; overflow: hidden; background: transparent; }

@@ -318,7 +318,7 @@ def test_nom_deja_pris_par_une_commande_eteinte(client):
     assert r.status_code == 400 and "Les jeux prévus" in r.json["error"]
 
 
-COMMANDE = {"names": ["!Discord"], "reply": "  Rejoins\n le serveur ", "mod": False, "cooldown": 10, "enabled": True}
+COMMANDE = {"names": ["!Discord"], "reply": "  Rejoins\n le serveur ", "mod": False, "cooldown": 10, "enabled": True, "alert": None}
 
 
 def test_creer_puis_supprimer_une_commande(client):
@@ -333,7 +333,7 @@ def test_supprimer_puis_remettre_une_commande_de_roadmaper(client):
     regler = lambda **patch: client.post("/api/settings", json={"chat": {"commands": {"roadmap": patch}}})
     regler(names=["prevus"], cooldown=45)
     r = regler(removed=True)
-    assert r.json["chat"]["commands"]["roadmap"] == {"enabled": False, "names": ["prevus"], "cooldown": 45, "removed": True}
+    assert r.json["chat"]["commands"]["roadmap"] == {"enabled": False, "names": ["prevus"], "cooldown": 45, "removed": True, "alert": None}
     assert not regler(enabled=True).json["chat"]["commands"]["roadmap"]["enabled"]
     assert regler(names=["<b>"]).status_code == 400
 
@@ -343,7 +343,7 @@ def test_supprimer_puis_remettre_une_commande_de_roadmaper(client):
     assert r.status_code == 400 and "Rejoins le serveur" in r.json["error"]
     client.post("/api/settings", json={"chat": {"custom": []}})
     assert regler(removed=False, enabled=True).json["chat"]["commands"]["roadmap"] == {
-        "enabled": True, "names": ["prevus"], "cooldown": 45, "removed": False}
+        "enabled": True, "names": ["prevus"], "cooldown": 45, "removed": False, "alert": None}
 
 
 @pytest.mark.parametrize("modif", [

@@ -29,7 +29,7 @@ _LOCK_SECONDS = 30
 _failures = {"count": 0, "until": 0.0}
 
 _PUBLIC = {"static", "auth.login", "auth.login_submit", "auth.setup", "auth.setup_submit", "auth.open_window"}
-_OVERLAY = {"overlay.page", "overlay.state"}
+_OVERLAY = {"overlay.page", "overlay.state", "alerts.page", "alerts.state", "alerts.media_file"}
 _LOCAL_HOSTS = {"localhost", "127.0.0.1"}
 _window_key: str | None = None
 

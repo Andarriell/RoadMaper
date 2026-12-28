@@ -4,7 +4,7 @@ import { syncClock } from './time.js';
 const boot = JSON.parse(document.getElementById('boot').textContent);
 
 export const catalog = boot.catalog;
-export const store = { settings: boot.settings, overlayKey: boot.overlay_key, desktop: boot.desktop, version: boot.version, update: null, updateLater: false, state: null, viewed: null, online: true };
+export const store = { settings: boot.settings, overlayKey: boot.overlay_key, media: boot.media, desktop: boot.desktop, version: boot.version, update: null, updateLater: false, state: null, viewed: null, online: true };
 
 // Le mot à taper dans le chat : le streamer peut le changer dans Paramètres.
 export const command = key => `!${store.settings.chat.commands[key].names[0]}`;

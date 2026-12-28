@@ -11,7 +11,7 @@ import os
 import re
 
 import config
-from modules import hotkeys
+from modules import alerts, hotkeys, media
 from modules.errors import UserError
 from modules.file_lock import FileLock
 from modules.paths import SETTINGS_FILE
@@ -151,7 +151,7 @@ def default_settings() -> dict:
         "sections": {name: True for name in SECTIONS},
         "chat": {
             "commands": {key: {"enabled": key not in _OPTIONAL, "names": [_OPTIONAL.get(key, key)], "cooldown": cooldown,
-                               "removed": False}
+                               "removed": False, "alert": None}
                          for key, (_, _, cooldown) in COMMANDS.items()},
             "custom": [],
             "norage": {"minutes": 10, "max_minutes": 0, "label": "timer"},  # 0 : sans plafond
@@ -272,6 +272,7 @@ def clean_settings(s: dict) -> dict:
         command["removed"] = bool(command["removed"])
         command["enabled"] = bool(command["enabled"]) and not command["removed"]
         _check_int(command["cooldown"], 0, 3600, "Le délai d'une commande")
+        command["alert"] = _clean_alert(command["alert"])
     chat["custom"] = _clean_custom(chat["custom"])
     _clean_names(chat["commands"], chat["custom"])
     _check_int(chat["norage"]["minutes"], 1, 120, "Le temps ajouté au timer")
@@ -299,14 +300,60 @@ def _clean_custom(commands) -> list[dict]:
     for command in commands:
         reply = command.get("reply")
         reply = " ".join(reply.split()) if isinstance(reply, str) else ""
-        if not 1 <= len(reply) <= MAX_REPLY:
-            raise UserError(f"La réponse doit faire entre 1 et {MAX_REPLY} caractères.")
+        alert = _clean_alert(command.get("alert"))
+        if not reply and not alert:
+            raise UserError("Écris une réponse, ou ajoute une image ou un son.")
+        if len(reply) > MAX_REPLY:
+            raise UserError(f"La réponse doit faire {MAX_REPLY} caractères au plus.")
         if reply.startswith("/"):
             raise UserError("La réponse ne peut pas commencer par « / » : Twitch y verrait un ordre, pas un message.")
         _check_int(command.get("cooldown"), 0, 3600, "Le délai d'une commande")
         cleaned.append({"names": command.get("names"), "reply": reply, "mod": bool(command.get("mod")),
-                        "cooldown": command["cooldown"], "enabled": bool(command.get("enabled"))})
+                        "cooldown": command["cooldown"], "enabled": bool(command.get("enabled")), "alert": alert})
     return cleaned
+
+
+def _clean_alert(alert) -> dict | None:
+    """Un fichier absent n'est pas une erreur : effacé à la main, il empêcherait
+    d'enregistrer tous les autres réglages."""
+    if alert is None:
+        return None
+    if not isinstance(alert, dict):
+        raise UserError("Alerte invalide.")
+    image, sound, text = alert.get("image") or "", alert.get("sound") or "", alert.get("text") or ""
+    if image and not (isinstance(image, str) and image in alerts.IMAGES or media.is_image(image)):
+        raise UserError("Image inconnue.")
+    if sound and not (isinstance(sound, str) and sound in alerts.SOUNDS or media.is_sound(sound)):
+        raise UserError("Son inconnu.")
+    text = " ".join(text.split()) if isinstance(text, str) else ""
+    if len(text) > alerts.MAX_TEXT:
+        raise UserError(f"Le texte affiché doit faire {alerts.MAX_TEXT} caractères au plus.")
+    if not (image or sound or text):
+        raise UserError("Choisis une image, un son ou un texte.")
+    for key, what in (("seconds", "La durée"), ("volume", "Le volume"), ("size", "La taille de l'image")):
+        _check_int(alert.get(key), *alerts.LIMITS[key], what)
+    return {"image": image, "sound": sound, "text": text, **{key: alert[key] for key in alerts.LIMITS}}
+
+
+def forget_media(name: str) -> dict:
+    """Retire un fichier supprimé des commandes qui l'utilisent."""
+    with settings_lock():
+        settings, changed = load_settings(), False
+        chat = settings["chat"]
+        for command in (*chat["commands"].values(), *chat["custom"]):
+            alert = command.get("alert")
+            if not alert or name not in (alert["image"], alert["sound"]):
+                continue
+            changed = True
+            alert.update({key: "" for key in ("image", "sound") if alert[key] == name})
+            if not (alert["image"] or alert["sound"] or alert["text"]):
+                # Une commande qui ne ferait plus rien bloquerait les autres réglages.
+                if command.get("reply") == "":
+                    raise UserError(f"!{command['names'][0]} n'a rien d'autre que ce fichier. Supprime d'abord la commande.")
+                command["alert"] = None
+        if changed:
+            write_json(SETTINGS_FILE, settings)
+    return settings
 
 
 def _clean_names(commands: dict, custom: list[dict]):
@@ -314,7 +361,7 @@ def _clean_names(commands: dict, custom: list[dict]):
     ne doit pas en casser une autre. Une commande supprimée, elle, libère ses mots."""
     owners = {}
     everything = [(COMMANDS[key][0], command) for key, command in commands.items()]
-    everything += [(command["reply"], command) for command in custom]
+    everything += [(command["reply"] or "image et son", command) for command in custom]
     for description, command in everything:
         names = command["names"]
         if not isinstance(names, list) or not all(isinstance(name, str) for name in names):
