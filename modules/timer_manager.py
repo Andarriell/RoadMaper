@@ -1,5 +1,5 @@
 """
-Timer « no rage » (compte à rebours affiché dans OBS).
+Timer prolongé par le chat (compte à rebours affiché dans OBS).
 Version async : tourne dans la boucle d'événements du bot. Le dashboard et
 l'overlay lisent le temps restant dans le fichier d'état.
 """

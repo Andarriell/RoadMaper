@@ -1,19 +1,17 @@
-"""Le logiciel : ouverture sans mot de passe, port, reprise des données."""
+"""Le logiciel : ouverture sans mot de passe, port."""
 
 import http.server
-import json
 import os
 import subprocess
 import sys
 import threading
-import time
 
 import pytest
 
 import config
 from dashboard import app as dashboard_app
 from dashboard import auth, bot_process, routes_desktop
-from modules import app_data, paths
+from modules import paths
 from modules.errors import UserError
 
 
@@ -51,16 +49,8 @@ def test_un_navigateur_nentre_pas_dans_un_logiciel_sans_mot_de_passe(logiciel, c
 
 def test_les_fonctions_du_logiciel_restent_fermees_dans_le_navigateur(client):
     client.post("/connexion", json={"password": "été-1234"})
-    for route in ("folder", "import"):
+    for route in ("folder", "version", "hotkeys", "update"):
         assert client.post(f"/api/desktop/{route}", json={}).status_code == 404
-
-
-def test_reprise_annulee_ne_touche_a_rien(logiciel, client, monkeypatch):
-    client.get(auth.window_url().split(str(config.DASHBOARD_PORT), 1)[1])
-    monkeypatch.setattr(routes_desktop, "choose_folder", lambda: None)
-    monkeypatch.setattr(app_data, "import_from", lambda folder: pytest.fail("rien n'a été choisi"))
-    # Un chemin glissé dans la requête est ignoré : seule la boîte de dialogue compte.
-    assert client.post("/api/desktop/import", json={"folder": "C:/"}).json == {"imported": False}
 
 
 # ── Emplacements et bot ──────────────────────────────────────────────────────
@@ -122,73 +112,3 @@ def test_port_pris(occuper, monkeypatch):
     assert "recopie son lien" in messages[0]
     with open(paths.ENV_FILE, encoding="utf-8") as f:
         assert f"DASHBOARD_PORT='{config.DASHBOARD_PORT}'" in f.read()
-
-
-# ── Reprise des données ──────────────────────────────────────────────────────
-
-@pytest.fixture
-def dossiers(tmp_path, monkeypatch):
-    """Un logiciel déjà utilisé et une ancienne version navigateur."""
-    maison, ancien = tmp_path / "logiciel", tmp_path / "ancien été"
-    for racine, jeu in ((maison, "du_logiciel"), (ancien, "du_navigateur")):
-        (racine / "userdata" / "games").mkdir(parents=True)
-        (racine / "userdata" / "games" / f"{jeu}.json").write_text("{}")
-        (racine / ".env").write_text(jeu)
-    (ancien / "death_count_state.json").write_text('{"runs": {"x.json": 7}}')
-    (ancien / "userdata" / "games" / "x.json.lock").write_text("")
-    monkeypatch.setattr(paths, "HOME_DIR", str(maison))
-    monkeypatch.setattr(paths, "USERDATA_DIR", str(maison / "userdata"))
-    return maison, ancien
-
-
-def fichiers(racine):
-    return sorted(str(p.relative_to(racine)).replace("\\", "/") for p in racine.rglob("*") if p.is_file())
-
-
-def test_reprise(dossiers):
-    maison, ancien = dossiers
-    avant = fichiers(ancien)
-    app_data.import_from(str(ancien))
-    assert fichiers(maison / "userdata") == ["games/du_navigateur.json"]
-    assert (maison / ".env").read_text() == "du_navigateur"
-    assert json.loads((maison / "death_count_state.json").read_text())["runs"] == {"x.json": 7}
-    [sauvegarde] = (maison / "sauvegardes").iterdir()
-    assert fichiers(sauvegarde) == [".env", "userdata/games/du_logiciel.json"]
-    assert fichiers(ancien) == avant
-    assert not list(maison.glob("reprise_*"))
-
-
-def test_reprise_dune_installation_davant_la_refonte(dossiers):
-    maison, ancien = dossiers
-    (ancien / "userdata").rename(ancien / "data")
-    app_data.import_from(str(ancien))
-    assert fichiers(maison / "userdata") == ["games/du_navigateur.json"]
-
-
-def test_reprise_refusee(dossiers, tmp_path):
-    maison, ancien = dossiers
-    avant = fichiers(maison)
-    with pytest.raises(UserError, match="pas celui de RoadMaper"):
-        app_data.import_from(str(tmp_path))
-    with pytest.raises(UserError, match="déjà les données"):
-        app_data.import_from(str(maison))
-    # Deux bots répondraient en double dans le chat.
-    (ancien / "userdata" / "bot_status.json").write_text(json.dumps({"seen": time.time()}))
-    with pytest.raises(UserError, match="tourne encore"):
-        app_data.import_from(str(ancien))
-    assert fichiers(maison) == avant
-
-
-def test_reprise_interrompue_rend_les_donnees(dossiers, monkeypatch):
-    maison, ancien = dossiers
-    avant, vrai = fichiers(maison), os.replace
-
-    def panne(source, cible):
-        if "reprise_" in source and source.endswith("userdata"):
-            raise PermissionError("fichier ouvert ailleurs")
-        vrai(source, cible)
-    monkeypatch.setattr(app_data.os, "replace", panne)
-    with pytest.raises(UserError, match="rien n'a été perdu"):
-        app_data.import_from(str(ancien))
-    assert fichiers(maison) == avant
-    assert (maison / ".env").read_text() == "du_logiciel"

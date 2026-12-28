@@ -1,5 +1,5 @@
-import { h, region } from '../dom.js';
-import { call } from '../api.js';
+import { h, openDialog, region, toast } from '../dom.js';
+import { attempt, call } from '../api.js';
 import { route } from '../route.js';
 import { formatMs } from '../time.js';
 import { catalog } from '../store.js';
@@ -13,7 +13,13 @@ export function enter(main) {
   zone = h('div', { class: 'library' });
   main.append(h('div', { class: 'page-head' },
     h('h1', {}, 'Mes jeux'),
-    h('a', { class: 'btn primary', href: '#ajouter' }, 'Ajouter un jeu')), zone);
+    h('div', { class: 'row' },
+      h('button', { class: 'btn quiet', type: 'button', onclick: openTrash }, 'Corbeille'),
+      h('label', { class: 'btn' }, 'Importer une fiche', h('input', {
+        type: 'file', class: 'visually-hidden', accept: '.json,application/json',
+        onchange: e => { importSheet(e.target.files[0]); e.target.value = ''; },
+      })),
+      h('a', { class: 'btn primary', href: '#ajouter' }, 'Ajouter un jeu'))), zone);
   list = null;
   draw();
 }
@@ -70,7 +76,41 @@ function runRow(r) {
       : r.run.status === 'termine' ? h('span', { class: 'finished' }, `Terminé le ${r.run.finished}`)
         : h('button', { class: 'btn small', type: 'button', onclick: async () => { await goLive(r.file); draw(); } }, 'Passer en direct'),
     h('a', { class: 'btn small', href: sheetLink(r), 'aria-label': `Voir la fiche ${r.game}, ${r.run.name}` }, 'Voir la fiche'),
+    h('a', {
+      class: 'link', href: `/api/game/${r.file}/export`, download: '', 'aria-label': `Partager la fiche ${r.game}, ${r.run.name}`,
+      title: 'Enregistre un fichier à envoyer : étapes, compteurs et objectifs, sans ta progression',
+    }, 'Partager'),
     h('button', { class: 'link', type: 'button', 'aria-label': `Supprimer la fiche ${r.game}, ${r.run.name}`, onclick: () => removeSheet(r, draw) }, 'Supprimer')));
+}
+
+// ── Partage et corbeille ────────────────────────────────────────────────────
+
+async function importSheet(file) {
+  if (!file) return;
+  let content = null;
+  try {
+    if (file.size < 1e6) content = JSON.parse(await file.text());
+  } catch { /* pas du JSON : même message que pour une autre sorte de fichier */ }
+  if (!content || typeof content !== 'object' || Array.isArray(content)) { toast("Ce fichier n'est pas une fiche RoadMaper.", 'error'); return; }
+  const result = await attempt(() => call('/api/games/import', 'POST', content), 'Fiche ajoutée');
+  if (!result) return;
+  if (result.warning) toast(result.warning);
+  location.hash = `#direct/${result.file}`;
+}
+
+async function openTrash() {
+  const sheets = await attempt(() => call('/api/trash'));
+  if (!sheets) return;
+  const when = ms => new Date(ms).toLocaleString('fr-FR', { dateStyle: 'long', timeStyle: 'short' });
+  openDialog('Corbeille', close => [
+    h('p', { class: 'hint' }, sheets.length ? 'Les fiches supprimées, et une copie de celles remises à zéro.' : 'La corbeille est vide.'),
+    h('ul', { class: 'trash' }, sheets.map(s => h('li', {},
+      h('div', {}, h('strong', {}, s.game), h('small', {}, `${s.name}, le ${when(s.when)}${s.progress.total ? `, ${s.progress.done} sur ${s.progress.total} ${s.progress.unit}` : ''}`)),
+      h('button', { class: 'btn small', type: 'button', 'aria-label': `Restaurer ${s.game}, ${s.name}, le ${when(s.when)}`, onclick: async () => {
+        if (await attempt(() => call('/api/trash/restore', 'POST', { id: s.id }), 'Fiche restaurée')) { close(); draw(); }
+      } }, 'Restaurer')))),
+    h('div', { class: 'row end' }, h('button', { class: 'btn', type: 'button', onclick: close }, 'Fermer')),
+  ]);
 }
 
 function group(runs) {

@@ -15,36 +15,45 @@ et l'overlay OBS suivent.
   logo.
 - **Un bot** qui répond dans le chat et charge le bon run quand tu changes de
   catégorie sur Twitch.
-- **Steam, si tu veux** : choix du jeu dans ta bibliothèque et import des succès.
+- **Les succès Steam**, avec leur image et leur description, sans compte à relier. Avec
+  ta clé Steam, tu choisis aussi tes jeux dans ta bibliothèque et les succès débloqués
+  se cochent tout seuls.
 
 ![Les thèmes](docs/apparence.png)
 
 ## Installer sous Windows
 
+1. Télécharge **RoadMaper-Installation** depuis la
+   [page des versions](https://github.com/Andarriell/RoadMaper/releases/latest).
+2. Lance-le. Il s'installe pour ton compte Windows seulement, sans mot de passe
+   administrateur.
+3. RoadMaper s'ouvre et te guide : compte Twitch, style, premier jeu.
+
+Le programme n'est pas signé (un certificat est payant) : Windows peut afficher
+« Windows a protégé votre ordinateur ». Clique sur **Informations complémentaires**,
+puis **Exécuter quand même**. Ne le télécharge que depuis cette page.
+
+Pour le bot, clique sur **Se connecter avec Twitch** et accepte sur la page qui
+s'ouvre : il rejoint ton chat tout seul, sans clé à copier. S'il perd la connexion, il
+revient tout seul ; si tu dois faire quelque chose, RoadMaper te le dit en haut de
+l'écran.
+
+Garde RoadMaper ouvert pendant ton stream : le fermer arrête le bot et l'overlay.
+
+**Mettre à jour** : RoadMaper te prévient quand une version sort. Clique sur **Mettre à
+jour** : il la télécharge, vérifie que c'est bien le fichier publié ici, l'installe et se
+rouvre. Tes fiches et tes réglages restent. Fais-le hors live : le bot et l'overlay
+s'arrêtent pendant l'installation.
+
+### Dans le navigateur, avec Python
+
 1. Installe [Python](https://www.python.org/downloads/) 3.10 ou plus récent, en
    cochant **Add python.exe to PATH**.
 2. Télécharge ce projet (**Code**, puis **Download ZIP**) et extrais-le.
-3. Double-clique sur **`demarrer.bat`**.
+3. Double-clique sur **`demarrer.bat`** et garde la fenêtre noire ouverte pendant ton
+   stream.
 
-Le dashboard s'ouvre dans ton navigateur et te guide : mot de passe, compte
-Twitch, style, premier jeu. Garde la fenêtre noire ouverte pendant ton stream ; la
-fermer arrête aussi le bot.
-
-Pour le bot, clique sur **Se connecter avec Twitch** et accepte sur la page qui
-s'ouvre : il rejoint ton chat tout seul, sans clé à copier.
-
-### En logiciel, sans navigateur (en cours d'essai)
-
-Double-clique sur **`construire_logiciel.bat`** : il fabrique
-`dist\RoadMaper\RoadMaper.exe`, qui affiche le dashboard dans sa propre fenêtre et
-marche sur un PC sans Python. Garde le dossier `RoadMaper` en entier.
-
-Le logiciel range ses données à part, dans `%APPDATA%\RoadMaper`. Pour y retrouver
-celles de la version navigateur : **Paramètres**, **Logiciel**, **Choisir le
-dossier**. N'utilise ensuite que l'une des deux versions, sinon le bot répondrait
-en double.
-
-Il n'est pas signé : Windows peut afficher un avertissement au premier lancement.
+N'utilise pas cette version et le logiciel en même temps : le bot répondrait en double.
 
 ### Sous Linux et macOS, ou à la main
 
@@ -69,9 +78,25 @@ et glisse sa poignée pour la déplacer. Tu peux aussi coller toute une liste, u
 étape par ligne. Modifier le parcours en cours de run ne te fait pas perdre ta
 place.
 
-Pour un speedrun, la touche Espace valide une étape quand le dashboard est au
-premier plan. Il n'y a pas de raccourci qui marche depuis le jeu : garde le
-dashboard sur un second écran, ou laisse un modérateur taper `!split`.
+Tu ne connais pas le jeu ? Ne prépare rien : crée le run sans étape. La page **En
+direct** te demande où tu vas, tu écris le nom et le parcours se dessine en jouant.
+Dans le chat, un modérateur peut taper `!next` suivi du nom.
+
+**Partager une fiche** : dans **Jeux**, **Partager** enregistre un fichier avec tes
+étapes, tes compteurs et tes objectifs, sans ta progression. **Importer une fiche**
+ajoute celle d'un autre streamer. Une fiche supprimée se retrouve dans **Corbeille**.
+
+### Avec un seul écran
+
+Dans **Paramètres**, **Raccourcis**, choisis des touches qui marchent depuis le jeu :
+une mort de plus ou de moins, l'étape suivante, l'étape d'avant. Sur un speedrun,
+« Étape suivante » lance le chrono puis valide chaque étape. Prends des touches que ton
+jeu n'utilise pas : il ne les recevra plus tant que RoadMaper est ouvert. Si le jeu est
+lancé en administrateur ou si son anti-triche bloque les raccourcis, un modérateur peut
+taper `!death`, `!next` ou `!split` à ta place.
+
+Dans la version navigateur, seule la page **En direct** a des touches : M pour une mort,
+N pour l'étape suivante, Espace pour le chrono.
 
 ### Exemples de fiches
 
@@ -223,7 +248,7 @@ Post-game — 100%
 
 </details>
 
-Un compteur s'écrit avec son nom puis son total, un par ligne.
+Un compteur a un nom et un total : pour `Boss 22`, écris Boss, puis 22 à côté.
 
 ## Mettre l'overlay dans OBS
 
@@ -235,7 +260,10 @@ Le fichier `death_count.txt` reste utilisable comme source texte.
 
 ## Commandes du chat
 
-Chacune se désactive dans **Paramètres**, et celles des viewers ont un délai réglable.
+Voici les mots de départ. Dans la page **Commandes**, tu peux changer chaque mot, en
+mettre plusieurs pour la même commande, la désactiver, et régler le délai de celles des
+viewers. La croix au bout de la ligne supprime une commande ; tu peux la remettre en bas de
+la page. Tout s'applique aussitôt, sans relancer le bot.
 
 | Pour tous | Réponse |
 |---|---|
@@ -246,48 +274,74 @@ Chacune se désactive dans **Paramètres**, et celles des viewers ont un délai 
 | `!succes` | Les succès Steam |
 | `!chrono` | Le temps du speedrun et le record |
 | `!carriere`, `!legacy`, `!roadmap` | Stats de la chaîne, runs terminés, jeux prévus |
+| `!commandes` | La liste de ce que les viewers peuvent taper |
 
 | Streamer et modérateurs | Effet |
 |---|---|
 | `!death`, `!deathreset` | Compte une mort, remet à zéro |
-| `!next` | Passe à l'étape suivante |
+| `!next` | Passe à l'étape suivante ; `!next Nom` en ajoute une au bout du parcours |
 | `!split`, `!essai` | Valide une étape du speedrun, commence un nouvel essai |
 | `!add boss` | Ajoute 1 à un compteur |
 | `!finishrun` | Enregistre le run comme terminé |
+
+Trois commandes sont éteintes au départ, car les viewers y agissent sur ton stream :
+
+| À activer si tu veux | Effet |
+|---|---|
+| `!timer` | Un viewer ajoute du temps à un compte à rebours affiché dans l'overlay |
+| `!timerstop` | Remet ce compte à rebours à zéro (streamer et modérateurs) |
+| `!difficile` | Un viewer te demande de passer à la difficulté la plus dure du jeu |
+
+Tu choisis aussi les minutes ajoutées, le texte du compte à rebours et le nom du mode.
+Pour voir le compte à rebours, coche **Timer** dans la page **Overlay OBS**.
+
+### Tes propres commandes
+
+Dans la page **Commandes**, le bouton **Nouvelle commande** fait répondre au bot le texte
+de ton choix, par exemple `!discord` avec le lien de ton serveur. Tu choisis qui peut
+l'utiliser et son délai. Dans la réponse, `{pseudo}`, `{jeu}` et `{morts}` sont remplacés
+par le pseudo du viewer, le jeu en cours et le nombre de morts.
 
 ### Avec WizeBot
 
 RoadMaper ne joue pas de son. Si tu utilises aussi WizeBot, les deux bots peuvent
 réagir à la même commande : RoadMaper fait l'action, WizeBot joue le son ou envoie
-son message. Par exemple, pour un son à chaque mort :
+son message. Il suffit que le mot soit le même des deux côtés. Si tu as déjà une
+commande dans WizeBot, écris son mot dans la page **Commandes** : tu n'as rien à refaire
+dans WizeBot. Sinon, par exemple pour un son à chaque mort :
 
 1. Dans WizeBot, crée une commande personnalisée `!death` avec ton son.
 2. Donne-lui les mêmes droits que dans RoadMaper : streamer et modérateurs.
 3. Ne lui mets pas de délai : RoadMaper n'en a pas pour les modérateurs.
 
 Pour une commande ouverte aux viewers, mets le même délai des deux côtés (celui de
-RoadMaper est dans **Paramètres**) : sinon, l'un réagit sans l'autre.
+RoadMaper est dans la page **Commandes**) : sinon, l'un réagit sans l'autre.
 
 Les commandes que tu crées seulement dans WizeBot ne gênent pas RoadMaper : il
 ignore celles qu'il ne connaît pas.
 
 ## Tes données
 
-Tout ce qui t'appartient est dans `userdata/` : copie ce dossier pour le
-sauvegarder. Git l'ignore, donc une mise à jour ne l'écrase pas et rien n'est
-publié. Il contient aussi l'accès à ton compte Twitch, et `.env` tes mots de
-passe : ne les partage pas et ne les montre pas en stream.
+Tout ce qui t'appartient est sur ton PC, dans un seul dossier : **Paramètres**,
+**Logiciel**, **Ouvrir le dossier** (`%APPDATA%\RoadMaper`). Copie-le pour le
+sauvegarder. Une mise à jour ou une désinstallation n'y touche pas. Il contient aussi
+l'accès à ton compte Twitch : ne le partage pas et ne le montre pas en stream.
+
+Dans la version navigateur, ce sont le dossier `userdata/` et le fichier `.env` du
+projet. Git les ignore, donc rien n'est publié.
 
 Pour donner le bot à quelqu'un, envoie le lien de cette page, jamais ton dossier.
 Le projet ne contient aucune fiche, seulement les [exemples](#exemples-de-fiches) de
 cette page : chaque personne part d'une bibliothèque vide.
 
 **Remettre la fiche à zéro**, sur la page En direct, efface la progression et les
-morts d'un run mais garde tes étapes et tes compteurs. **Supprimer** l'enlève pour
-de bon, depuis la page Jeux ou depuis la fiche. Dans les deux cas, une copie est
-gardée dans `userdata/corbeille/`.
+morts d'un run mais garde tes étapes et tes compteurs. **Supprimer** enlève la fiche, depuis
+la page Jeux ou depuis la fiche. Dans les deux cas, une copie va dans la **Corbeille**
+de la page Jeux, d'où tu peux la restaurer.
 
-Le dashboard n'est accessible que depuis ton PC.
+Le dashboard n'est accessible que depuis ton PC. RoadMaper ne contacte que Twitch,
+Steam pour les succès et les jaquettes, Google pour les polices, et GitHub pour les
+nouvelles versions, installées seulement si tu cliques.
 
 ## Pour les développeurs
 
@@ -299,7 +353,8 @@ python -m pytest
 | Dossier | Rôle |
 |---|---|
 | `bot.py` | Commandes du chat |
-| `logiciel.py`, `roadmaper.spec` | Fenêtre du logiciel Windows et sa fabrication |
+| `logiciel.py`, `roadmaper.spec`, `installateur.iss` | Fenêtre du logiciel Windows, sa fabrication et son installateur |
+| `modules/version.py`, `modules/updater.py` | Numéro de version, à changer avant de publier, et mise à jour en un clic |
 | `dashboard/` | Serveur Flask et interface (modules JavaScript, sans étape de build) |
 | `dashboard/static/js/decor.js` | Décors animés des thèmes |
 | `modules/run_model.py` | Types de run et champs modifiables |
@@ -309,6 +364,11 @@ python -m pytest
 Le bot et le dashboard sont deux process qui partagent les fichiers de
 `userdata/`, avec un verrou par fichier. `ROADMAPER_DATA=/un/dossier` lance une
 instance isolée, sans toucher à tes données ni à ton `.env`.
+
+**`construire_logiciel.bat`** fabrique `dist\RoadMaper\RoadMaper.exe`, puis
+l'installateur si [Inno Setup](https://jrsoftware.org/isdl.php) est présent. Pour que la
+mise à jour en un clic trouve une version, sa release doit s'appeler `v1.2.3` et contenir
+`RoadMaper-Installation-1.2.3.exe`.
 
 `DEFAULT_CLIENT_ID`, dans `modules/twitch_api.py`, désigne l'application Twitch
 « RoadMaper ». Si tu distribues ta propre version, remplace-le par le tien (type

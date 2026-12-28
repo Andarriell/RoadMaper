@@ -4,7 +4,10 @@ import { syncClock } from './time.js';
 const boot = JSON.parse(document.getElementById('boot').textContent);
 
 export const catalog = boot.catalog;
-export const store = { settings: boot.settings, overlayKey: boot.overlay_key, desktop: boot.desktop, state: null, viewed: null, online: true };
+export const store = { settings: boot.settings, overlayKey: boot.overlay_key, desktop: boot.desktop, version: boot.version, update: null, updateLater: false, state: null, viewed: null, online: true };
+
+// Le mot à taper dans le chat : le streamer peut le changer dans Paramètres.
+export const command = key => `!${store.settings.chat.commands[key].names[0]}`;
 
 const listeners = new Set();
 export function onChange(listener) { listeners.add(listener); }
@@ -21,6 +24,18 @@ export async function refresh() {
     store.online = false;
   }
   notify();
+}
+
+// Logiciel seulement. Au démarrage, une recherche ratée ne dérange personne :
+// l'erreur ne remonte que si le streamer l'a demandée.
+export async function checkVersion(force = false) {
+  try {
+    store.update = await call('/api/desktop/version', 'POST', { force });
+    notify();
+  } catch (e) {
+    if (force) throw e;
+  }
+  return store.update;
 }
 
 // Action sur le run affiché : le serveur renvoie le run à jour, on l'affiche

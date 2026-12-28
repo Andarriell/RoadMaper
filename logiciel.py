@@ -17,24 +17,33 @@ import sys
 import threading
 import time
 
+# Avant config, qui y ajoute les identifiants du .env : l'installateur, et le
+# RoadMaper qu'il rouvre, n'ont pas à en hériter.
+_CLEAN_ENV = {k: v for k, v in os.environ.items() if not k.startswith("_PYI")}
+
 import config
 from dashboard import bot_process
-from modules import paths
+from modules import paths, updater, version
 from modules.errors import UserError
 
 logger = logging.getLogger("logiciel")
 
 TITLE = "RoadMaper"
-RESTARTED = "--relance"
 WEBVIEW2_URL = "https://go.microsoft.com/fwlink/p/?LinkId=2124703"
 _ALREADY_EXISTS = 183
 
-_restarting = False
+_installer = ""  # mise à jour à lancer après la fermeture
 
 
 def _message(text: str):
     foreground, warning = 0x10000, 0x30
     ctypes.windll.user32.MessageBoxW(None, text, TITLE, foreground | warning)
+
+
+def _tell_installer():
+    """Verrou au nom fixe, lu par installateur.iss : on ne remplace pas les
+    fichiers d'un logiciel ouvert. Windows le libère à la fermeture."""
+    ctypes.windll.kernel32.CreateMutexW(None, False, "RoadMaper-ouvert")
 
 
 def _only_instance() -> bool:
@@ -110,7 +119,7 @@ def _open_window():
     import webview
     from webview.platforms import winforms
 
-    from dashboard import app, auth, routes_desktop
+    from dashboard import app, auth, hotkeys
     from modules import settings_manager
 
     if not winforms.is_chromium:
@@ -131,37 +140,44 @@ def _open_window():
     )
 
     def before_closing():
-        window.confirm_close = not _restarting and bot_process.status()["state"] != "stopped"
+        window.confirm_close = not _installer and bot_process.status()["state"] != "stopped"
 
-    def choose_folder():
-        chosen = window.create_file_dialog(webview.FileDialog.FOLDER)
-        return chosen[0] if chosen else None
-
-    def restart():
-        global _restarting
-        _restarting = True
-        # Un court délai laisse la réponse arriver à la page.
+    def install(path):
+        global _installer
+        _installer = path
+        # Un court délai laisse la page annoncer la fermeture.
         threading.Timer(1.5, window.destroy).start()
 
     webview.settings["ALLOW_DOWNLOADS"] = True  # export d'un thème
     window.events.closing += before_closing
-    routes_desktop.choose_folder, routes_desktop.restart = choose_folder, restart
+    updater.install = install
+    threading.Thread(target=updater.clean_after_update, daemon=True).start()
     threading.Thread(target=bot_process.start_if_ready, daemon=True).start()
+    hotkeys.start()
     webview.start(gui="edgechromium")
 
 
 def _run():
     config.DESKTOP = True
-    # Après une reprise de données, l'instance précédente finit de se fermer.
-    patience = 15 if RESTARTED in sys.argv else 0
-    if not _wait(_only_instance, patience):
+    _tell_installer()
+    if not _only_instance():
         raise UserError("RoadMaper est déjà ouvert : regarde dans la barre des tâches.")
-    _wait(lambda: not _is_taken(config.DASHBOARD_PORT), patience)
     _choose_port()
     _open_window()
-    if _restarting:
-        program = [sys.executable] if paths.FROZEN else [sys.executable, os.path.abspath(__file__)]
-        subprocess.Popen([*program, RESTARTED], cwd=paths.BASE_DIR)
+    if _installer:
+        _launch_installer()
+
+
+def _launch_installer():
+    """Il attend lui-même la fin de ce programme (voir installateur.iss), puis
+    rouvre RoadMaper."""
+    bot_process.stop_if_ours()  # le bot est ce même .exe : Windows refuserait de le remplacer
+    try:
+        subprocess.Popen([_installer, "/MISEAJOUR=1", "/SILENT", "/SP-", "/NORESTART"],
+                         cwd=os.path.dirname(_installer), env=_CLEAN_ENV)
+    except OSError as e:
+        raise UserError("L'installation n'a pas pu démarrer : un antivirus l'a peut-être bloquée.\n\n"
+                        f"Rien n'a changé. Tu peux installer la nouvelle version toi-même :\n{version.DOWNLOAD_URL}") from e
 
 
 def main() -> int:

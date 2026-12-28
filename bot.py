@@ -4,13 +4,14 @@ Bot Twitch de RoadMaper.
 Lancement : python bot.py (ou depuis le dashboard, onglet Paramètres).
 
 La liste des commandes, leur description et leur délai sont dans
-modules/settings_manager.py (COMMANDS) ; le streamer peut les activer ou non
-depuis le dashboard.
+modules/settings_manager.py (COMMANDS) ; le streamer peut les renommer et les
+activer ou non depuis le dashboard.
 """
 
 import asyncio
 import logging
 import os
+import re
 import sys
 import threading
 import time
@@ -23,16 +24,18 @@ from modules import career_manager as career
 from modules import chrono, game_manager, live_state, run_formatter, run_service, twitch_api
 from modules.death_counter import DeathCounter
 from modules.errors import UserError
-from modules.run_model import clamp, new_attempt, request_nightmare
-from modules.settings_manager import COMMANDS, load_settings
+from modules.run_model import clamp, go_to_new_step, new_attempt, next_is_open, request_nightmare
+from modules.settings_manager import COMMANDS, command_name, find_command, find_custom, load_settings, viewer_commands
 from modules.timer_manager import TimerManager
 
 logger = logging.getLogger(__name__)
 
 CATEGORY_INTERVAL = 30  # secondes entre deux lectures de la catégorie Twitch
 REFUSAL_COOLDOWN = 30  # secondes entre deux « réservée aux modérateurs »
+MAX_OFFLINE = 40  # secondes hors du chat avant de repartir de zéro
 
 # Anciennes commandes à un seul compteur, gardées pour les habitudes prises.
+# Ignorées quand le run n'a pas ce compteur.
 COUNTER_SHORTCUTS = {
     "addboss": "boss",
     "addartefact": "artefacts",
@@ -54,7 +57,11 @@ class StreamBot(commands.Bot):
         self.deaths = DeathCounter()
         self._last_use: dict[str, float] = {}
         self._tasks: list[asyncio.Task] = []
+        self._trouble = {}  # à montrer dans le dashboard, même si le chat marche encore
         self.check(self._is_allowed)
+
+    def is_online(self) -> bool:
+        return bool(self._tasks) and self._connection.is_alive
 
     # ─── Cycle de vie ────────────────────────────────────────────────────────
 
@@ -70,12 +77,16 @@ class StreamBot(commands.Bot):
         # lance le bot : l'erreur passerait inaperçue.
         logger.error("⚠️ Erreur inattendue du bot", exc_info=error)
 
+    async def event_channel_join_failure(self, channel: str):
+        # twitchio continue sans la chaîne : le bot semblerait connecté, mais sourd.
+        quit_bot(f"Le bot n'arrive pas à entrer dans le chat de « {channel} ».")
+
     # Ne pas l'appeler _heartbeat : twitchio range un nombre sous ce nom.
     async def _signal_presence(self):
         """Dit au dashboard que le bot est là, et s'il est relié au chat."""
         while True:
             try:
-                live_state.bot_heartbeat(connected=self._connection.is_alive, login=self.nick)
+                live_state.bot_heartbeat(connected=self._connection.is_alive, login=self.nick, **self._trouble)
             except OSError as e:
                 logger.warning(f"⚠️ État du bot non enregistré : {e}")
             await asyncio.sleep(live_state.HEARTBEAT_SECONDS)
@@ -90,6 +101,12 @@ class StreamBot(commands.Bot):
                     self.deaths.refresh_display()
                 token = await asyncio.to_thread(twitch_api.access_token)
                 self._connection._token = self._http.token = token
+                self._trouble = {}
+            except twitch_api.TwitchAccountError as e:
+                # Le chat marche encore, jusqu'à la prochaine coupure : on prévient
+                # sans arrêter le bot en plein live.
+                self._trouble = {"error": str(e), "fix": e.fix}
+                logger.warning(f"⚠️ Compte Twitch : {e}")
             except (UserError, TimeoutError) as e:
                 logger.warning(f"⚠️ Catégorie Twitch non lue : {e}")
             except Exception:
@@ -100,6 +117,32 @@ class StreamBot(commands.Bot):
         if message.echo:
             return
         await self.handle_commands(message)
+
+    async def get_context(self, message, *, cls=None):
+        """Trouve la commande par le nom choisi dans Paramètres, relu à chaque
+        message : renommer une commande marche sans relancer le bot. twitchio, lui,
+        ne connaît que nos clés, fixées dans le code."""
+        context = await super().get_context(message, cls=cls)
+        if context.prefix:
+            text = message.content
+            if "reply-parent-msg-id" in message.tags:
+                text = text.partition(" ")[2]  # une réponse commence par @pseudo
+            words = text[len(context.prefix):].split(maxsplit=1)
+            context.command = self._find(words[0]) if words else None
+            context.is_valid = context.command is not None
+        return context
+
+    def _find(self, word: str) -> commands.Command | None:
+        key = find_command(word)
+        if key is None and (custom := find_custom(word)):
+            command = commands.Command(custom["names"][0], self._custom_reply)
+            command.custom = custom
+            return command
+        if key is None and word in COUNTER_SHORTCUTS:
+            data = game_manager.load_game(live_state.current_file())
+            if data and COUNTER_SHORTCUTS[word] in data["collectibles"]:
+                key = word
+        return self.commands.get(key)
 
     async def event_command_error(self, ctx: commands.Context, error: Exception):
         # Commande d'un autre bot, désactivée, ou encore en délai : silence.
@@ -124,9 +167,12 @@ class StreamBot(commands.Bot):
         écoulé ? Enregistré comme « check » de twitchio, seul mécanisme qui
         empêche vraiment l'exécution (une erreur dans global_before_invoke est
         loguée, mais la commande s'exécute quand même)."""
-        name = "add" if ctx.command.name in COUNTER_SHORTCUTS else ctx.command.name
-        _, mod_only, _ = COMMANDS[name]
-        options = load_settings()["chat"]["commands"][name]
+        if custom := getattr(ctx.command, "custom", None):
+            # Préfixe : son nom peut être celui d'une de nos clés, qui a son propre délai.
+            name, mod_only, options = f"perso {ctx.command.name}", custom["mod"], custom
+        else:
+            name = "add" if ctx.command.name in COUNTER_SHORTCUTS else ctx.command.name
+            mod_only, options = COMMANDS[name][1], load_settings()["chat"]["commands"][name]
         if not options["enabled"]:
             raise commands.CheckFailure(f"!{name} désactivée")
         if is_mod(ctx):
@@ -166,7 +212,19 @@ class StreamBot(commands.Bot):
     def args(ctx: commands.Context) -> list[str]:
         return ctx.message.content.split()[1:]
 
+    async def _custom_reply(self, ctx: commands.Context):
+        """Répond le texte d'une commande créée par le streamer. Un seul passage :
+        un nom de jeu qui contiendrait {pseudo} n'est pas remplacé à son tour."""
+        data = game_manager.load_game(live_state.current_file())
+        values = {"pseudo": ctx.author.name, "jeu": data["game"] if data else "aucun jeu", "morts": self.deaths.count}
+        await self.say(ctx, re.sub(r"\{(pseudo|jeu|morts)\}", lambda m: str(values[m[1]]), ctx.command.custom["reply"]))
+
     # ─── Commandes pour tous ─────────────────────────────────────────────────
+
+    @commands.command(name="commandes")
+    async def commandes_cmd(self, ctx: commands.Context):
+        names = viewer_commands()
+        await self.say(ctx, f"📋 Commandes : {', '.join(names)}" if names else "📋 Aucune commande pour l'instant.")
 
     @commands.command(name="run")
     async def run_cmd(self, ctx: commands.Context):
@@ -234,7 +292,7 @@ class StreamBot(commands.Bot):
         else:
             await ctx.send(f"⏳ @{ctx.author.name} Le timer est déjà au maximum ({left} min).")
 
-    @commands.command(name="nightmare", aliases=["nm"])
+    @commands.command(name="nightmare")
     async def nightmare_cmd(self, ctx: commands.Context):
         """Transmet la demande au dashboard. Muet si le mode est déjà actif ou
         demandé : la commande peut être répétée sans remplir le chat."""
@@ -247,7 +305,8 @@ class StreamBot(commands.Bot):
             self._check_cooldown("refus nightmare", REFUSAL_COOLDOWN)
             raise
         if new:
-            await ctx.send(f"😈 @{ctx.author.name} demande le mode Nightmare !")
+            label = load_settings()["chat"]["nightmare"]["label"]
+            await ctx.send(f"😈 @{ctx.author.name} demande le mode {label} !")
 
     # ─── Commandes des modérateurs ───────────────────────────────────────────
 
@@ -301,13 +360,22 @@ class StreamBot(commands.Bot):
 
     @commands.command(name="next")
     async def next_cmd(self, ctx: commands.Context):
+        """!next, ou !next <nom> au bout du parcours pour ajouter l'étape suivante."""
         filename, _ = self.current()
+        # Certains tchats ajoutent un caractère invisible pour envoyer deux fois le
+        # même message : ce n'est pas un nom d'étape.
+        name = "".join(c for c in " ".join(self.args(ctx)) if c.isprintable()).strip()
         with game_manager.edit_game(filename) as data:
             if data["modules"]["chrono"]:
-                raise UserError("Ce run a un chrono : utilise !split.")
-            if data["current_step"] >= len(data["steps"]):
+                raise UserError(f"Ce run a un chrono : utilise {command_name('split')}.")
+            if name and next_is_open(data):
+                go_to_new_step(data, name)
+            elif data["current_step"] < len(data["steps"]):
+                data["current_step"] += 1
+            elif next_is_open(data):
+                raise UserError(f"Le parcours s'arrête là. Écris {command_name('next')} suivi d'un nom pour ajouter une étape.")
+            else:
                 raise UserError("Le parcours est déjà terminé.")
-            data["current_step"] += 1
         await self.say(ctx, run_formatter.format_step(data))
 
     @commands.command(name="split")
@@ -337,7 +405,8 @@ class StreamBot(commands.Bot):
         extra = {}
         if args:
             if len(args) != 3 or not args[1].isdigit():
-                raise UserError("Écris !finishrun tout seul, ou !finishrun 100% 12 01/07/2026.")
+                name = command_name("finishrun")
+                raise UserError(f"Écris {name} tout seul, ou {name} 100% 12 01/07/2026.")
             extra = {"completion": args[0], "sessions": int(args[1]), "started": args[2]}
         run = run_service.finish_run(filename, self.deaths.get(filename), **extra)
         await ctx.send(f"🏆 Run terminé ! {run['game']} ({run['completion']}) | "
@@ -353,14 +422,39 @@ def stop_with_dashboard():
     os._exit(0)
 
 
+def fail(message: str, fix: str = "") -> int:
+    """Note la raison de l'arrêt et renvoie le code de sortie : le dashboard relance
+    le bot, sauf si « fix » demande une action du streamer."""
+    logger.error(f"❌ {message}")
+    live_state.bot_failed(message, fix)
+    return live_state.NO_RETRY if fix else 1
+
+
+def quit_bot(message: str):
+    """Arrête le bot tout de suite, depuis n'importe où."""
+    os._exit(fail(message))
+
+
+def watch_connection(bot: StreamBot):
+    """Repart de zéro si le bot reste hors du chat. twitchio se reconnecte seul
+    après une coupure nette, mais pas quand Twitch cesse de répondre (wifi perdu) :
+    sa boucle s'arrête sur une erreur interne et le bot resterait sourd."""
+    last_online = time.monotonic()
+    while True:
+        time.sleep(2)
+        if bot.is_online():
+            last_online = time.monotonic()
+        elif time.monotonic() - last_online > MAX_OFFLINE:
+            quit_bot("La connexion au chat est coupée.")
+
+
 def main() -> int:
     channel = config.get("TWITCH_CHANNEL").lstrip("#")
     if not channel or not twitch_api.is_configured():
-        logger.error("❌ Aucun compte Twitch connecté. Connecte-le dans Paramètres > Comptes.")
-        return 1
+        return fail("Aucun compte Twitch connecté.", "compte")
     if live_state.bot_status()["running"]:
         logger.error("❌ Le bot tourne déjà : deux bots répondraient en double dans le chat.")
-        return 1
+        return live_state.NO_RETRY
 
     try:
         token = twitch_api.access_token()
@@ -369,20 +463,30 @@ def main() -> int:
         if account["client_id"] != twitch_api.client_id():
             logger.warning("⚠️ TWITCH_CLIENT_ID ne correspond pas au jeton : corrigé dans le .env.")
             config.save({"TWITCH_CLIENT_ID": account["client_id"]})
+        twitch_api.channel_category(channel)  # échoue si la chaîne n'existe pas
         asyncio.set_event_loop(asyncio.new_event_loop())
-        StreamBot(token, channel).run()
-    except (UserError, AuthenticationError) as e:
-        message = str(e) if isinstance(e, UserError) else "Twitch refuse le jeton du bot."
-        logger.error(f"❌ {message}")
-        live_state.bot_heartbeat(connected=False, error=message)
-        return 1
+        bot = StreamBot(token, channel)
+        threading.Thread(target=watch_connection, args=(bot,), daemon=True).start()
+        bot.run()
+    except twitch_api.TwitchAccountError as e:
+        return fail(str(e), e.fix)
+    except AuthenticationError:
+        return fail("Twitch refuse la connexion du bot.", "compte")
+    except UserError as e:
+        return fail(str(e))
+    except Exception:
+        logger.exception("⚠️ Le bot s'est arrêté sur une erreur inattendue")
+        return fail("Le bot a rencontré une erreur inattendue.")
     return 0
 
 
 def run() -> int:
-    if "--suit-le-dashboard" in sys.argv:
-        threading.Thread(target=stop_with_dashboard, daemon=True).start()
-    return main()
+    if "--suit-le-dashboard" not in sys.argv:
+        return main()
+    threading.Thread(target=stop_with_dashboard, daemon=True).start()
+    # Une fin normale planterait : Python ne sait pas fermer l'entrée standard
+    # pendant que stop_with_dashboard y attend, et le code de sortie serait perdu.
+    os._exit(main())
 
 
 if __name__ == "__main__":

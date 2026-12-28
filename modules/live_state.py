@@ -17,7 +17,15 @@ logger = logging.getLogger(__name__)
 
 # Catégories sans jeu : on y passe en début ou en milieu de live, le run en
 # cours reste donc affiché.
-NOT_A_GAME = {"", "Just Chatting"}
+NOT_A_GAME = {
+    "", "Just Chatting", "Always On", "Animals, Aquariums, and Zoos", "Art", "ASMR", "Beauty & Body Art", "DJs",
+    "Fitness & Health", "Food & Drink", "I'm Only Sleeping", "IRL", "Makers & Crafting", "Miniatures & Models", "Music",
+    "Politics", "Pools, Hot Tubs, and Beaches", "Science & Technology", "Software and Game Development",
+    "Special Events", "Sports", "Talk Shows & Podcasts", "Travel & Outdoors",
+}
+
+# Code de sortie du bot quand le relancer ne servirait à rien.
+NO_RETRY = 2
 
 HEARTBEAT_SECONDS = 10
 _BOT_TIMEOUT = 30
@@ -78,8 +86,14 @@ def unknown_category() -> str | None:
 
 # ── Présence du bot ──────────────────────────────────────────────────────────
 
-def bot_heartbeat(connected: bool, login: str = "", error: str = ""):
-    write_json(BOT_STATUS_FILE, {"seen": time.time(), "connected": connected, "login": login, "error": error})
+def bot_heartbeat(connected: bool, login: str = "", error: str = "", fix: str = ""):
+    """« fix » : ce que seul le streamer peut régler, « compte » ou « chaine »."""
+    write_json(BOT_STATUS_FILE, {"seen": time.time(), "connected": connected, "login": login, "error": error, "fix": fix})
+
+
+def bot_failed(error: str, fix: str = ""):
+    """Le bot s'arrête sur une erreur, à montrer dans le dashboard."""
+    write_json(BOT_STATUS_FILE, {"seen": 0, "connected": False, "error": error, "fix": fix})
 
 
 def bot_stopped():
@@ -95,4 +109,5 @@ def bot_status() -> dict:
         "connected": alive and bool(data.get("connected")),
         "login": data.get("login", ""),
         "error": data.get("error", ""),
+        "fix": data.get("fix", ""),
     }

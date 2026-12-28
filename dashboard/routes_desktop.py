@@ -1,21 +1,17 @@
-"""Ce qui n'existe que dans le logiciel : le dossier des données et la reprise de
-la version navigateur. logiciel.py fournit les deux fonctions liées à la fenêtre."""
+"""Ce qui n'existe que dans le logiciel : le dossier des données, les mises à jour
+et les raccourcis."""
 
 import os
 
 from flask import Blueprint, jsonify
 
 import config
-from dashboard import bot_process
+from dashboard import hotkeys
 from dashboard.web import body
-from modules import app_data, paths
+from modules import paths, updater, version
 from modules.errors import UserError
 
 bp = Blueprint("desktop", __name__)
-
-choose_folder = None
-restart = None
-
 
 @bp.before_request
 def only_in_software():
@@ -30,15 +26,30 @@ def api_open_folder():
     return jsonify({"ok": True})
 
 
-@bp.post("/api/desktop/import")
-def api_import():
-    """Le dossier vient de la boîte de dialogue de Windows, pas de la requête :
-    la page ne peut pas faire copier un chemin de son choix."""
-    body()
-    folder = choose_folder()
-    if not folder:
-        return jsonify({"imported": False})
-    bot_process.stop_if_ours()
-    app_data.import_from(folder)
-    restart()
-    return jsonify({"imported": True})
+@bp.post("/api/desktop/version")
+def api_version():
+    """« force » : le streamer vient de cliquer sur « Chercher une mise à jour »."""
+    available = version.check(force=body().get("force") is True)
+    return jsonify({"available": available, "url": version.DOWNLOAD_URL,
+                    "installable": bool(version.installer()) and updater.can_install()})
+
+
+@bp.get("/api/desktop/update")
+def api_update_state():
+    return jsonify(updater.state())
+
+
+@bp.post("/api/desktop/update")
+def api_update():
+    """La page ne choisit ni l'adresse ni le fichier : seulement quand commencer."""
+    if body().get("cancel") is True:
+        updater.cancel()
+    else:
+        updater.start()
+    return jsonify(updater.state())
+
+
+@bp.post("/api/desktop/hotkeys")
+def api_hotkeys():
+    return jsonify({"refused": hotkeys.reload(capture=body().get("capture") is True)})
+

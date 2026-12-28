@@ -11,6 +11,7 @@ import os
 import re
 
 import config
+from modules import hotkeys
 from modules.errors import UserError
 from modules.file_lock import FileLock
 from modules.paths import SETTINGS_FILE
@@ -83,6 +84,7 @@ SECTIONS = {
 
 # ── Commandes du chat ────────────────────────────────────────────────────────
 # (description, réservée aux modérateurs, délai par défaut en secondes)
+# La clé ne change jamais ; le mot à taper dans le chat est un réglage (« names »).
 COMMANDS = {
     "run": ("Où en est le run en cours", False, 10),
     "objectif": ("Les objectifs du run", False, 10),
@@ -95,34 +97,44 @@ COMMANDS = {
     "legacy": ("Les derniers runs terminés", False, 20),
     "roadmap": ("Les jeux prévus", False, 20),
     # Ni délai ni plafond par défaut : un autre bot (WizeBot…) peut réagir à la même
-    # commande, et un !norage ignoré ici laisserait son effet partir sans le timer.
+    # commande, et une demande ignorée ici laisserait son effet partir sans le timer.
     "norage": ("Ajoute du temps au timer", False, 0),
     # Sans délai pour la même raison ; le bot ne répond qu'à une nouvelle demande.
-    "nightmare": ("Demande la difficulté la plus dure (ou !nm)", False, 0),
+    "nightmare": ("Demande la difficulté la plus dure du jeu", False, 0),
+    "commandes": ("La liste des commandes", False, 20),
     "death": ("Compte une mort", True, 0),
     "deathreset": ("Remet les morts du run à zéro", True, 0),
     "timerreset": ("Remet le timer à zéro", True, 0),
-    "add": ("Ajoute 1 à un compteur : !add boss", True, 0),
+    "add": ("Ajoute 1 au compteur nommé après la commande", True, 0),
     "next": ("Passe à l'étape suivante", True, 0),
     "split": ("Valide une étape du speedrun", True, 0),
     "essai": ("Commence un nouvel essai", True, 0),
     "finishrun": ("Enregistre le run comme terminé", True, 0),
 }
+# Éteintes au départ : les viewers y agissent sur le stream, au streamer de le
+# vouloir. Leur mot de départ ne reprend pas la clé, propre à une chaîne.
+_OPTIONAL = {"norage": "timer", "nightmare": "difficile", "timerreset": "timerstop"}
+MAX_NAMES = 5
+
+# Commandes créées par le streamer : le bot répond un texte.
+MAX_CUSTOM = 50
+MAX_REPLY = 400
 
 OVERLAY_PARTS = {
     "title": "Jeu et run",
     "route": "Parcours",
     "step": "Étape en cours",
     "chrono": "Chrono",
-    "nightmare": "Badge Nightmare",
+    "nightmare": "Badge de difficulté",
     "deaths": "Morts",
     "counters": "Compteurs",
     "attempts": "Essais",
-    "timer": "Timer no rage",
+    "timer": "Timer",
 }
 OVERLAY_LAYOUTS = {"bandeau": "Bandeau, en bas de l'écran", "colonne": "Colonne, sur le côté"}
 
 _HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
+_COMMAND = re.compile(r"\w{1,25}")
 _FONT = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 \-]{0,39}$")
 
 
@@ -138,9 +150,12 @@ def default_settings() -> dict:
         "animations": True,
         "sections": {name: True for name in SECTIONS},
         "chat": {
-            "commands": {name: {"enabled": True, "cooldown": cooldown}
-                         for name, (_, _, cooldown) in COMMANDS.items()},
-            "norage": {"minutes": 10, "max_minutes": 0},  # 0 : sans plafond
+            "commands": {key: {"enabled": key not in _OPTIONAL, "names": [_OPTIONAL.get(key, key)], "cooldown": cooldown,
+                               "removed": False}
+                         for key, (_, _, cooldown) in COMMANDS.items()},
+            "custom": [],
+            "norage": {"minutes": 10, "max_minutes": 0, "label": "timer"},  # 0 : sans plafond
+            "nightmare": {"label": "Difficile"},
         },
         "overlay": {
             "layout": "bandeau",
@@ -148,6 +163,7 @@ def default_settings() -> dict:
             "scale": 100,
             "opacity": 85,
         },
+        "hotkeys": dict.fromkeys(hotkeys.ACTIONS, ""),  # aucun : chaque jeu a ses touches
     }
 
 
@@ -159,10 +175,26 @@ def load_settings() -> dict:
     """Réglages enregistrés, complétés par les valeurs par défaut : un réglage
     ajouté par une mise à jour apparaît sans rien casser."""
     saved = read_json(SETTINGS_FILE, {}) or {}
-    settings = _merge(default_settings(), saved)
+    settings = default_settings()
+    if _has_fixed_names(saved):
+        _merge(settings, _fixed_names())
+    _merge(settings, saved)
     if "theme" in saved:
         settings["theme"] = _update_theme(settings["theme"], had_decor="decor" in saved["theme"])
     return settings
+
+
+def _has_fixed_names(saved: dict) -> bool:
+    commands = saved.get("chat", {}).get("commands", {})
+    return bool(commands) and not any("names" in command for command in commands.values())
+
+
+def _fixed_names() -> dict:
+    """Commandes d'avant qu'on puisse les renommer. Les viewers les connaissent et un
+    autre bot peut y réagir : une mise à jour ne doit ni les changer ni les éteindre."""
+    commands = {key: {"enabled": True, "names": [key]} for key in COMMANDS}
+    commands["nightmare"]["names"].append("nm")
+    return {"chat": {"commands": commands, "norage": {"label": "no rage"}, "nightmare": {"label": "Nightmare"}}}
 
 
 def _update_theme(theme: dict, had_decor: bool) -> dict:
@@ -235,17 +267,98 @@ def clean_settings(s: dict) -> dict:
         for key in group:
             group[key] = bool(group[key])
 
-    for command in s["chat"]["commands"].values():
-        command["enabled"] = bool(command["enabled"])
+    chat = s["chat"]
+    for command in chat["commands"].values():
+        command["removed"] = bool(command["removed"])
+        command["enabled"] = bool(command["enabled"]) and not command["removed"]
         _check_int(command["cooldown"], 0, 3600, "Le délai d'une commande")
-    _check_int(s["chat"]["norage"]["minutes"], 1, 120, "La durée de !norage")
-    _check_int(s["chat"]["norage"]["max_minutes"], 0, 1440, "Le plafond du timer")
+    chat["custom"] = _clean_custom(chat["custom"])
+    _clean_names(chat["commands"], chat["custom"])
+    _check_int(chat["norage"]["minutes"], 1, 120, "Le temps ajouté au timer")
+    _check_int(chat["norage"]["max_minutes"], 0, 1440, "Le plafond du timer")
+    for key in ("norage", "nightmare"):
+        label = chat[key]["label"]
+        if not isinstance(label, str) or not label.strip() or len(label) > 30:
+            raise UserError("Le texte affiché doit faire entre 1 et 30 caractères.")
+        chat[key]["label"] = " ".join(label.split())
 
     if s["overlay"]["layout"] not in OVERLAY_LAYOUTS:
         raise UserError("Disposition d'overlay inconnue.")
     _check_int(s["overlay"]["scale"], 50, 250, "La taille de l'overlay")
     _check_int(s["overlay"]["opacity"], 0, 100, "L'opacité de l'overlay")
+    s["hotkeys"] = hotkeys.clean(s["hotkeys"])
     return s
+
+
+def _clean_custom(commands) -> list[dict]:
+    if not isinstance(commands, list) or not all(isinstance(command, dict) for command in commands):
+        raise UserError("Commandes invalides.")
+    if len(commands) > MAX_CUSTOM:
+        raise UserError(f"Tu peux créer {MAX_CUSTOM} commandes au plus.")
+    cleaned = []
+    for command in commands:
+        reply = command.get("reply")
+        reply = " ".join(reply.split()) if isinstance(reply, str) else ""
+        if not 1 <= len(reply) <= MAX_REPLY:
+            raise UserError(f"La réponse doit faire entre 1 et {MAX_REPLY} caractères.")
+        if reply.startswith("/"):
+            raise UserError("La réponse ne peut pas commencer par « / » : Twitch y verrait un ordre, pas un message.")
+        _check_int(command.get("cooldown"), 0, 3600, "Le délai d'une commande")
+        cleaned.append({"names": command.get("names"), "reply": reply, "mod": bool(command.get("mod")),
+                        "cooldown": command["cooldown"], "enabled": bool(command.get("enabled"))})
+    return cleaned
+
+
+def _clean_names(commands: dict, custom: list[dict]):
+    """Un mot ne peut lancer qu'une commande, même éteinte : la rallumer plus tard
+    ne doit pas en casser une autre. Une commande supprimée, elle, libère ses mots."""
+    owners = {}
+    everything = [(COMMANDS[key][0], command) for key, command in commands.items()]
+    everything += [(command["reply"], command) for command in custom]
+    for description, command in everything:
+        names = command["names"]
+        if not isinstance(names, list) or not all(isinstance(name, str) for name in names):
+            raise UserError("Nom de commande invalide.")
+        names = list(dict.fromkeys(name.strip().removeprefix("!").lower() for name in names))
+        if not names:
+            raise UserError("Écris au moins un mot. Pour ne plus utiliser cette commande, décoche-la.")
+        if len(names) > MAX_NAMES:
+            raise UserError(f"{MAX_NAMES} mots au plus pour une commande.")
+        for name in names:
+            if not _COMMAND.fullmatch(name):
+                raise UserError("Un mot de commande s'écrit avec des lettres et des chiffres, 25 au plus.")
+            if command.get("removed"):
+                continue
+            if name in owners:
+                raise UserError(f"!{name} lancerait deux commandes : « {owners[name][:60]} » et « {description[:60]} ».")
+            owners[name] = description
+        command["names"] = names
+
+
+def find_command(word: str) -> str | None:
+    """Clé de la commande lancée par ce mot du chat."""
+    word = word.lower()
+    return next((key for key, command in load_settings()["chat"]["commands"].items()
+                 if word in command["names"] and not command["removed"]), None)
+
+
+def find_custom(word: str) -> dict | None:
+    """Commande créée par le streamer, lancée par ce mot du chat."""
+    word = word.lower()
+    return next((command for command in load_settings()["chat"]["custom"] if word in command["names"]), None)
+
+
+def viewer_commands() -> list[str]:
+    """Ce qu'un viewer peut taper, pour !commandes."""
+    chat = load_settings()["chat"]
+    usable = [c for key, c in chat["commands"].items() if key != "commandes" and not COMMANDS[key][1]]
+    usable += [c for c in chat["custom"] if not c["mod"]]
+    return ["!" + c["names"][0] for c in usable if c["enabled"]]
+
+
+def command_name(key: str) -> str:
+    """Le mot à citer quand on parle de cette commande dans le chat."""
+    return "!" + load_settings()["chat"]["commands"][key]["names"][0]
 
 
 def _check_int(value, low: int, high: int, what: str):

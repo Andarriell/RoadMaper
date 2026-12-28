@@ -19,8 +19,9 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import config  # noqa: E402
 from dashboard import auth, routes_channel, routes_desktop, routes_overlay, routes_runs, routes_settings  # noqa: E402
-from modules import private_store  # noqa: E402
+from modules import hotkeys, private_store  # noqa: E402
 from modules import settings_manager as sm  # noqa: E402
+from modules.version import VERSION  # noqa: E402
 from modules.errors import UserError  # noqa: E402
 from modules.run_model import MODULES, RUN_TYPES  # noqa: E402
 
@@ -72,10 +73,12 @@ def create_app() -> Flask:
             "settings": sm.load_settings(),
             "overlay_key": private_store.overlay_key(),
             "desktop": config.DESKTOP,
+            "version": VERSION,
             "catalog": {
                 "run_types": RUN_TYPES, "modules": MODULES, "presets": sm.PRESETS, "fonts": sm.FONTS,
                 "shapes": sm.SHAPES, "decors": sm.DECORS, "sections": sm.SECTIONS, "overlay_parts": sm.OVERLAY_PARTS,
                 "overlay_layouts": sm.OVERLAY_LAYOUTS,
+                "hotkeys": {"actions": hotkeys.ACTIONS, "keys": {code: name for name, code in hotkeys.KEYS.items()}},
                 "commands": {k: {"label": d, "mod": m} for k, (d, m, _) in sm.COMMANDS.items()},
             },
         })

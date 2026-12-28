@@ -1,11 +1,11 @@
 import { field, h, region } from '../dom.js';
 import { showTheme } from '../decor.js';
-import { saveSettings, store } from '../store.js';
+import { command, saveSettings, store } from '../store.js';
 import { loadAccounts, stopPolling, twitchPanel } from './accounts.js';
-import { importData } from './software.js';
+import { obsGuide } from './overlay.js';
 import { presetPicker } from './theme_editor.js';
 
-const STEPS = ['Twitch', 'Apparence', 'Premier jeu'];
+const STEPS = ['Twitch', 'Apparence', 'OBS', 'Premier jeu'];
 let zone = null;
 
 export function enter(main) {
@@ -28,9 +28,7 @@ async function show(step) {
   if (step === 0) {
     const panel = h('div', {}), foot = h('div', { class: 'row' }, next('Plus tard', 'quiet'));
     body.append(h('h1', {}, 'Relie ton compte Twitch'),
-      h('p', {}, 'Le bot pourra répondre dans ton chat, et ton dashboard suivra tout seul le jeu affiché sur ta chaîne.'), panel, foot,
-      ...(store.desktop ? [h('p', { class: 'hint' }, 'Tu utilisais déjà RoadMaper dans ton navigateur ? ',
-        h('button', { class: 'link', type: 'button', onclick: importData }, 'Reprendre mes données'))] : []));
+      h('p', {}, 'Le bot pourra répondre dans ton chat, et ton dashboard suivra tout seul le jeu affiché sur ta chaîne.'), panel, foot);
     const accounts = await loadAccounts();
     if (accounts?.twitch.connected) foot.replaceChildren(next());
     twitchPanel(panel, login => {
@@ -49,8 +47,14 @@ async function show(step) {
     body.append(h('h1', {}, 'Choisis ton style'), h('p', {}, 'Couleurs, polices et logo se règlent en détail dans Paramètres.'), picker,
       field('Nom affiché', name),
       h('button', { class: 'btn big primary', type: 'button', onclick: async () => { if (await saveSettings({ channel_name: name.value }, '')) show(2); } }, 'Continuer'));
+  } else if (step === 2) {
+    body.append(h('h1', {}, 'Montre ton run à l’écran'),
+      h('p', {}, 'L’overlay affiche ton parcours et tes morts par-dessus ton jeu, dans OBS. Tu retrouveras ces étapes dans la page Overlay OBS.'),
+      obsGuide(), h('div', { class: 'row' }, next(), next('Plus tard', 'quiet')));
   } else {
     body.append(h('h1', {}, 'Tout est prêt'), h('p', {}, 'Il ne manque que le jeu que tu streames en ce moment.'),
-      h('div', { class: 'row' }, h('a', { class: 'btn big primary', href: '#ajouter' }, 'Ajouter mon premier jeu'), h('a', { class: 'btn big quiet', href: '#direct' }, 'Aller au dashboard')));
+      h('div', { class: 'row' }, h('a', { class: 'btn big primary', href: '#ajouter' }, 'Ajouter mon premier jeu'), h('a', { class: 'btn big quiet', href: '#direct' }, 'Aller au dashboard')),
+      h('p', { class: 'hint' }, `Dans ton chat, ${command('run')} dira où tu en es. Tu peux renommer les commandes et créer les tiennes dans `,
+        h('a', { href: '#commandes' }, 'Commandes'), '.'));
   }
 }

@@ -209,7 +209,7 @@ export function stepEditor(steps = [], currentId = null) {
   };
 }
 
-function kinds(value, onpick) {
+export function kinds(value, onpick) {
   return h('div', { class: 'segments kinds', role: 'group', 'aria-label': 'Type d’étape' },
     Object.entries(KIND).map(([key, label]) => h('button', {
       type: 'button', class: key, 'aria-pressed': String(key === value), onclick: () => onpick(key),

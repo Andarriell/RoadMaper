@@ -13,10 +13,10 @@
 .route.dense { --node: 9px; }
 .route.small { --node: 8px; --track: 2px; }
 
-.route li { position: relative; flex: 1 1 0; display: flex; justify-content: center; min-width: 0; }
+.route > * { position: relative; flex: 1 1 0; display: flex; justify-content: center; min-width: 0; }
 
 /* Demi-segments avant et après chaque étape : pleins là où on est passé. */
-.route li::before, .route li::after {
+.route > *::before, .route > *::after {
   content: '';
   position: absolute;
   top: 50%;
@@ -24,10 +24,10 @@
   margin-top: calc(var(--track) / -2);
   background: var(--line-strong);
 }
-.route li::before { left: 0; right: 50%; }
-.route li::after { left: 50%; right: 0; }
-.route li:first-child::before, .route li:last-child::after { display: none; }
-.route li.done::before, .route li.done::after, .route li.here::before { background: var(--accent); }
+.route > *::before { left: 0; right: 50%; }
+.route > *::after { left: 50%; right: 0; }
+.route > *:first-child::before, .route > *:last-child::after { display: none; }
+.route > *.done::before, .route > *.done::after, .route > *.here::before { background: var(--accent); }
 
 .route .stop {
   position: relative;

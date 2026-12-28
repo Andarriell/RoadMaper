@@ -1,6 +1,6 @@
 import { field, h, openDialog, region } from '../dom.js';
 import { attempt, call } from '../api.js';
-import { refresh, store } from '../store.js';
+import { command, refresh, store } from '../store.js';
 import { formatMs } from '../time.js';
 
 const STATS = {
@@ -37,7 +37,7 @@ const saveCareer = async (name, value) => {
 
 function careerView(career) {
   return [
-    h('p', { class: 'hint' }, 'Ces chiffres répondent à !carriere dans le chat. Clique dessus pour les corriger ; terminer un run les met à jour tout seul.'),
+    h('p', { class: 'hint' }, `Ces chiffres répondent à ${command('carriere')} dans le chat. Clique dessus pour les corriger ; terminer un run les met à jour tout seul.`),
     h('ul', { class: 'stats' }, Object.entries(STATS).map(([key, label]) => h('li', {}, h('label', {},
       h('input', { type: 'number', min: 0, value: career[key], onchange: e => saveCareer(key, Math.max(0, Math.floor(Number(e.target.value) || 0))) }),
       h('span', {}, label))))),
@@ -63,7 +63,7 @@ function roadmap(games) {
       h('span', { class: 'plan-name' }, g.name, g.type && h('small', {}, g.type)),
       i > 0 && h('button', { class: 'link', type: 'button', 'aria-label': `Monter ${g.name}`, onclick: () => { const l = [...games]; [l[i - 1], l[i]] = [l[i], l[i - 1]]; save(l); } }, 'Monter'),
       h('button', { class: 'link', type: 'button', 'aria-label': `Retirer ${g.name}`, onclick: () => save(games.filter((_, j) => j !== i)) }, 'Retirer')))),
-    !games.length && h('p', { class: 'hint' }, 'Note ici les jeux que tu comptes faire. Le chat les voit avec !roadmap.'),
+    !games.length && h('p', { class: 'hint' }, `Note ici les jeux que tu comptes faire. Le chat les voit avec ${command('roadmap')}.`),
     h('form', {
       class: 'row', onsubmit: e => {
         e.preventDefault();
@@ -84,7 +84,7 @@ function legacy(runs) {
     runs.length ? h('ul', { class: 'finished-runs' }, [...runs].reverse().map(r => h('li', {},
       h('strong', {}, r.game), h('span', {}, r.completion),
       h('p', {}, [`du ${r.started} au ${r.finished}`, r.time_ms != null && `en ${formatMs(r.time_ms)}`, `${r.deaths} ${r.deaths > 1 ? 'morts' : 'mort'}`, `${r.sessions} ${r.sessions > 1 ? 'sessions' : 'session'}`].filter(Boolean).join(', ')))))
-      : h('p', { class: 'hint' }, 'Quand tu termineras un run, il apparaîtra ici et dans !legacy.'),
+      : h('p', { class: 'hint' }, `Quand tu termineras un run, il apparaîtra ici et dans ${command('legacy')}.`),
   ];
 }
 

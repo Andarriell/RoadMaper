@@ -36,6 +36,15 @@ class TwitchError(UserError):
         super().__init__(message, status)
 
 
+class TwitchAccountError(TwitchError):
+    """Réessayer n'y changerait rien : le streamer doit reconnecter son compte
+    (« compte ») ou corriger le nom de sa chaîne (« chaine »)."""
+
+    def __init__(self, message: str, status: int = 401, fix: str = "compte"):
+        super().__init__(message, status)
+        self.fix = fix
+
+
 def _request(method: str, url: str, **kwargs) -> requests.Response:
     try:
         return requests.request(method, url, timeout=TIMEOUT, **kwargs)
@@ -94,9 +103,15 @@ def logout():
 
 def _validate(token: str) -> dict:
     r = _request("GET", "https://id.twitch.tv/oauth2/validate", headers={"Authorization": f"OAuth {token}"})
+    if r.status_code == 401:
+        raise TwitchAccountError("La connexion Twitch n'est plus valable.")
     if r.status_code != 200:
-        raise TwitchError("Le jeton Twitch n'est plus valable. Reconnecte ton compte dans Paramètres.", 401)
+        raise _outage(r)
     return r.json()
+
+
+def _outage(r: requests.Response) -> TwitchError:
+    return TwitchError(f"Twitch a répondu par une erreur ({r.status_code}). Réessaie dans un instant.")
 
 
 # ── Jeton utilisable ─────────────────────────────────────────────────────────
@@ -113,7 +128,7 @@ def access_token(force_refresh: bool = False) -> str:
     if not twitch:
         token = config.get("TWITCH_TOKEN").removeprefix("oauth:")
         if not token:
-            raise TwitchError("Aucun compte Twitch connecté.", 400)
+            raise TwitchAccountError("Aucun compte Twitch connecté.", 400)
         return token
     if not force_refresh and twitch["expires_at"] - time.time() > _REFRESH_MARGIN:
         return twitch["access_token"]
@@ -126,8 +141,10 @@ def access_token(force_refresh: bool = False) -> str:
             "client_id": twitch["client_id"], "grant_type": "refresh_token",
             "refresh_token": twitch["refresh_token"],
         })
+        if r.status_code in (400, 401):
+            raise TwitchAccountError("La connexion Twitch a expiré.")
         if r.status_code != 200:
-            raise TwitchError("La connexion Twitch a expiré. Reconnecte ton compte dans Paramètres.", 401)
+            raise _outage(r)  # panne chez Twitch : le compte, lui, est toujours bon
         entry = _token_entry(twitch["client_id"], twitch["login"], r.json())
         private_store.set_twitch(entry)
         logger.info("🔑 Jeton Twitch renouvelé.")
@@ -137,6 +154,8 @@ def access_token(force_refresh: bool = False) -> str:
 def account() -> dict:
     """Compte lié au jeton : {login, client_id}. Interroge Twitch."""
     data = _validate(access_token())
+    if not set(SCOPES.split()) <= set(data.get("scopes") or []):
+        raise TwitchAccountError("Ce compte n'a pas donné le droit de lire et d'écrire dans le chat.")
     return {"login": data["login"], "client_id": data["client_id"]}
 
 
@@ -151,10 +170,10 @@ def _helix(path: str, params: dict) -> list[dict]:
     if r.status_code == 401 and private_store.load().get("twitch"):
         r = call(access_token(force_refresh=True))
     if r.status_code == 401:
-        raise TwitchError("Twitch refuse la connexion. Reconnecte ton compte dans Paramètres.", 401)
+        raise TwitchAccountError("Twitch refuse la connexion.")
     if r.status_code != 200:
         logger.warning(f"⚠️ Erreur API Twitch ({path}) : {r.status_code}")
-        raise TwitchError(f"Twitch a répondu par une erreur ({r.status_code}). Réessaie dans un instant.")
+        raise _outage(r)
     return r.json().get("data", [])
 
 
@@ -179,7 +198,7 @@ def channel_category(channel: str) -> str:
     if channel not in _broadcaster_ids:
         users = _helix("users", {"login": channel})
         if not users:
-            raise TwitchError(f"La chaîne « {channel} » n'existe pas sur Twitch.", 404)
+            raise TwitchAccountError(f"La chaîne « {channel} » n'existe pas sur Twitch.", 404, fix="chaine")
         _broadcaster_ids[channel] = users[0]["id"]
     data = _helix("channels", {"broadcaster_id": _broadcaster_ids[channel]})
     return data[0].get("game_name", "") if data else ""

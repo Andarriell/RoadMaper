@@ -29,19 +29,14 @@ function render() {
   const o = store.settings.overlay;
   const save = async patch => { await saveSettings({ overlay: patch }, 'Overlay mis à jour'); if ('layout' in patch) render(); };
   const [width, height] = SIZE[o.layout];
-  const link = h('input', { type: 'password', readOnly: true, value: url(), 'aria-label': "Lien de l'overlay", onfocus: e => e.target.select() });
   region(zone, null, () => h('div', { class: 'overlay-page' },
     h('div', { class: `screen ${o.layout}`, style: { '--w': width, '--h': height } },
-      h('iframe', { src: url(), title: "Aperçu de l'overlay", tabIndex: -1 }),
-      store.state && !store.state.live.current && h('p', { class: 'screen-empty' }, "Aucun run n'est en direct, donc l'overlay reste invisible. ",
-        h('a', { href: '#jeux' }, 'Choisir un run'))),
+      h('iframe', { src: `${url()}&demo=1`, title: "Aperçu de l'overlay", tabIndex: -1 })),
+    store.state && !store.state.live.current && h('p', { class: 'screen-note' }, "C'est un exemple : aucun run n'est en direct. ",
+      h('a', { href: '#jeux' }, 'Choisir un run')),
     h('div', { class: 'below even' },
       h('section', {}, h('h2', {}, 'Le mettre dans OBS'),
-        h('ol', { class: 'howto' },
-          h('li', {}, 'Dans OBS, clique sur + dans « Sources », puis choisis « Navigateur ».'),
-          h('li', {}, 'Colle ce lien dans « URL » :', h('div', { class: 'row' }, link,
-            h('button', { class: 'btn primary', type: 'button', onclick: copy }, 'Copier le lien'))),
-          h('li', {}, `Mets ${width} en largeur et ${height} en hauteur, puis valide.`)),
+        obsGuide(),
         h('p', { class: 'hint' }, "Ce lien ne permet que de lire l'overlay. S'il a été vu en stream, crée-en un nouveau. ",
           h('button', { class: 'link', type: 'button', onclick: renew }, 'Créer un nouveau lien'))),
       h('section', {}, h('h2', {}, "Ce qu'il montre"),
@@ -52,6 +47,25 @@ function render() {
         range('Opacité du fond', 'opacity', 0, 100, ' %', o, save),
         h('p', { class: 'hint' }, 'Un élément ne s’affiche que si le run en direct l’utilise. Couleurs et polices viennent de ',
           h('a', { href: '#parametres/apparence' }, 'Paramètres'), '.')))), true);
+}
+
+// Aussi dans l'assistant de départ.
+export function obsGuide() {
+  const [width, height] = SIZE[store.settings.overlay.layout];
+  const link = h('input', { type: 'password', readOnly: true, value: url(), 'aria-label': "Lien de l'overlay", onfocus: e => e.target.select() });
+  return h('ol', { class: 'howto' },
+    h('li', {}, 'Dans OBS, clique sur + dans « Sources », puis choisis « Navigateur ».'),
+    h('li', {}, 'Colle ce lien dans « URL » :', h('div', { class: 'row' }, link,
+      h('button', { class: 'btn primary', type: 'button', onclick: copy }, 'Copier le lien'))),
+    h('li', {}, `Mets ${width} en largeur et ${height} en hauteur, puis valide.`),
+    h('li', {}, 'Sans run en direct, l’overlay est invisible. Affiche un exemple pour le placer :', h('div', { class: 'row' },
+      h('button', { class: 'btn', type: 'button', onclick: showDemo }, 'Montrer un exemple dans OBS'))));
+}
+
+async function showDemo() {
+  if (store.state?.live.current) { toast('Ton run est en direct : l’overlay le montre déjà.'); return; }
+  const result = await attempt(() => call('/api/overlay/demo', 'POST', { on: true }));
+  if (result) toast(`Exemple affiché dans OBS pendant ${Math.round(result.seconds / 60)} minutes`);
 }
 
 function range(label, key, min, max, unit, o, save) {

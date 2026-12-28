@@ -114,9 +114,13 @@ function identity(zone) {
     const result = await attempt(() => call('/api/settings/logo', 'POST', form), 'Logo enregistré');
     if (result) { s.logo = `${result.logo}?${Date.now()}`; notify(); themeEditor(zone); }
   };
+  const nameField = field('Nom affiché', name, 'En haut du dashboard et dans les réponses du bot.');
+  const line = h('div', { class: 'row' });
+  name.replaceWith(line);
+  line.append(name, h('button', { class: 'btn', type: 'submit' }, 'Enregistrer'));
   return h('div', { class: 'grid2' },
     h('form', { onsubmit: e => { e.preventDefault(); saveSettings({ channel_name: name.value }, 'Nom enregistré'); } },
-      field('Nom affiché', h('div', { class: 'row' }, name, h('button', { class: 'btn', type: 'submit' }, 'Enregistrer')), 'En haut du dashboard et dans les réponses du bot.')),
+      nameField),
     h('div', { class: 'field' }, h('span', { class: 'label' }, 'Logo'), h('div', { class: 'row' },
       s.logo && h('img', { class: 'logo-preview', src: `/logo?${s.logo}`, alt: 'Logo actuel' }),
       h('label', { class: 'btn' }, s.logo ? 'Changer' : 'Choisir une image', h('input', { type: 'file', class: 'visually-hidden', accept: 'image/png,image/jpeg,image/gif,image/webp', onchange: e => upload(e.target.files[0]) })),

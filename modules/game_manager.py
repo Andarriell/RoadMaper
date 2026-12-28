@@ -10,6 +10,7 @@ import time
 from contextlib import contextmanager
 from datetime import date
 
+from modules import chrono
 from modules.errors import UserError
 from modules.file_lock import FileLock
 from modules.paths import GAMES_DIR, MAPPING_FILE, TRASH_DIR
@@ -19,6 +20,7 @@ from modules.storage import read_json, write_json
 logger = logging.getLogger(__name__)
 
 _FILENAME = re.compile(r"^[a-z0-9_]{1,80}\.json$")
+_TRASHED = re.compile(r"^(\d{13})_([a-z0-9_]{1,80}\.json)$")
 
 
 def is_valid_filename(filename) -> bool:
@@ -101,8 +103,8 @@ def reset_game(filename: str, **options):
 
 
 def delete_game(filename: str):
-    """Déplace le run dans la corbeille : une suppression par erreur reste
-    rattrapable à la main."""
+    """Déplace le run dans la corbeille : une suppression par erreur se rattrape
+    depuis la page Jeux."""
     with game_lock(filename):
         if not os.path.exists(_path(filename)):
             raise UserError("Run introuvable.", 404)
@@ -110,6 +112,46 @@ def delete_game(filename: str):
     with mapping_lock():
         mapping = {k: v for k, v in load_mapping().items() if v != filename}
         write_json(MAPPING_FILE, mapping)
+
+
+def _split_trash_name(name) -> tuple[int, str] | None:
+    """(heure de mise à la corbeille en ms, nom d'origine), ou None si ce n'est pas
+    un nom écrit par _trash_path()."""
+    match = _TRASHED.match(name) if isinstance(name, str) else None
+    return (int(match[1]), match[2]) if match else None
+
+
+def list_trash() -> list[dict]:
+    """Fiches de la corbeille, la plus récente d'abord."""
+    sheets = []
+    for name in os.listdir(TRASH_DIR) if os.path.isdir(TRASH_DIR) else []:
+        parts = _split_trash_name(name)
+        data = read_json(os.path.join(TRASH_DIR, name)) if parts else None
+        if isinstance(data, dict):
+            sheets.append({"id": name, "when": parts[0], "data": normalize(data)})
+    return sorted(sheets, key=lambda s: s["when"], reverse=True)
+
+
+def restore_game(name: str) -> tuple[str, bool]:
+    """Ressort une fiche de la corbeille. Renvoie son nom de fichier, et s'il est
+    celui d'avant : ses morts, comptées sous ce nom, sont alors toujours là."""
+    parts = _split_trash_name(name)
+    path = os.path.join(TRASH_DIR, name) if parts else ""
+    data = read_json(path) if parts else None
+    if not isinstance(data, dict):
+        raise UserError("Cette fiche n'est plus dans la corbeille.", 404)
+    when, original = parts
+    data = normalize(data)
+    if data["chrono"]["state"] == "running":
+        # Sinon il aurait compté tout le temps passé dans la corbeille.
+        data["chrono"].update(elapsed=chrono.elapsed(data["chrono"], when), state="paused")
+    with game_lock(original):
+        same = not os.path.exists(_path(original))
+        if same:
+            save_game(original, data)
+    filename = original if same else create_game(data)
+    os.remove(path)
+    return filename, same
 
 
 # ── Correspondance catégorie Twitch -> run ───────────────────────────────────

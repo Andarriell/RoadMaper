@@ -5,6 +5,7 @@ import os
 import re
 import subprocess
 import sys
+import types
 
 import flask
 import pytest
@@ -304,6 +305,69 @@ def test_chaque_theme_se_lit(cle):
             assert clair / sombre >= 4.5, f"{encre} sur {fond}"
 
 
+@pytest.mark.parametrize("noms", [[], [""], ["deux mots"], ["/ban"], ["a" * 26], ["<b>"], ["a", "b", "c", "d", "e", "f"], "mort", [1], None, ["run"]])
+def test_nom_de_commande_refuse(client, noms):
+    avant = sm.load_settings()
+    assert client.post("/api/settings", json={"chat": {"commands": {"death": {"names": noms}}}}).status_code == 400
+    assert sm.load_settings() == avant
+
+
+def test_nom_deja_pris_par_une_commande_eteinte(client):
+    client.post("/api/settings", json={"chat": {"commands": {"roadmap": {"enabled": False}}}})
+    r = client.post("/api/settings", json={"chat": {"commands": {"death": {"names": ["roadmap"]}}}})
+    assert r.status_code == 400 and "Les jeux prévus" in r.json["error"]
+
+
+COMMANDE = {"names": ["!Discord"], "reply": "  Rejoins\n le serveur ", "mod": False, "cooldown": 10, "enabled": True}
+
+
+def test_creer_puis_supprimer_une_commande(client):
+    creer = lambda *commandes: client.post("/api/settings", json={"chat": {"custom": list(commandes)}})
+    assert creer({**COMMANDE, "intrus": 1}).json["chat"]["custom"] == [{**COMMANDE, "names": ["discord"], "reply": "Rejoins le serveur"}]
+    r = client.post("/api/settings", json={"chat": {"commands": {"death": {"names": ["discord"]}}}})
+    assert r.status_code == 400 and "Rejoins le serveur" in r.json["error"]
+    assert creer().json["chat"]["custom"] == []
+
+
+def test_supprimer_puis_remettre_une_commande_de_roadmaper(client):
+    regler = lambda **patch: client.post("/api/settings", json={"chat": {"commands": {"roadmap": patch}}})
+    regler(names=["prevus"], cooldown=45)
+    r = regler(removed=True)
+    assert r.json["chat"]["commands"]["roadmap"] == {"enabled": False, "names": ["prevus"], "cooldown": 45, "removed": True}
+    assert not regler(enabled=True).json["chat"]["commands"]["roadmap"]["enabled"]
+    assert regler(names=["<b>"]).status_code == 400
+
+    # Son mot est libre, mais il faut le rendre avant de la remettre.
+    client.post("/api/settings", json={"chat": {"custom": [{**COMMANDE, "names": ["prevus"]}]}})
+    r = regler(removed=False, enabled=True)
+    assert r.status_code == 400 and "Rejoins le serveur" in r.json["error"]
+    client.post("/api/settings", json={"chat": {"custom": []}})
+    assert regler(removed=False, enabled=True).json["chat"]["commands"]["roadmap"] == {
+        "enabled": True, "names": ["prevus"], "cooldown": 45, "removed": False}
+
+
+@pytest.mark.parametrize("modif", [
+    {"names": ["run"]}, {"names": []}, {"names": None}, {"reply": "   "}, {"reply": "x" * 401}, {"reply": "/ban alice"},
+    {"reply": None}, {"cooldown": -1}, {"cooldown": "10"}, {"cooldown": None},
+])
+def test_commande_creee_invalide(client, modif):
+    assert client.post("/api/settings", json={"chat": {"custom": [{**COMMANDE, **modif}]}}).status_code == 400
+    assert sm.load_settings()["chat"]["custom"] == []
+
+
+@pytest.mark.parametrize("liste", [None, "texte", {"a": 1}, ["texte"], [COMMANDE, COMMANDE], [{**COMMANDE, "names": [f"c{i}"]} for i in range(51)]])
+def test_liste_de_commandes_invalide(client, liste):
+    assert client.post("/api/settings", json={"chat": {"custom": liste}}).status_code == 400
+
+
+def test_textes_du_timer_et_de_la_difficulte(client):
+    r = client.post("/api/settings", json={"chat": {"norage": {"label": " zen  attitude "}, "nightmare": {"label": "Enfer"}}})
+    assert r.status_code == 200
+    assert client.get("/api/overlay").json["labels"] == {"norage": "zen attitude", "nightmare": "Enfer"}
+    for texte in ("", "   ", "x" * 31, 3):
+        assert client.post("/api/settings", json={"chat": {"norage": {"label": texte}}}).status_code == 400
+
+
 def test_logo(client):
     png = b"\x89PNG\r\n\x1a\n" + b"\0" * 20
     envoyer = lambda contenu, nom: client.post("/api/settings/logo", data={"logo": (io.BytesIO(contenu), nom)})
@@ -391,9 +455,99 @@ def test_le_dashboard_demande_au_bot_de_le_suivre(monkeypatch):
     lance = {}
     monkeypatch.setenv("TWITCH_TOKEN", "oauth:faux")
     monkeypatch.setattr(bot_process, "_process", None)
-    monkeypatch.setattr(bot_process.subprocess, "Popen", lambda args, **kw: lance.update(args=args, **kw))
+    faux = types.SimpleNamespace(poll=lambda: 0, wait=lambda: 0)
+    monkeypatch.setattr(bot_process.subprocess, "Popen", lambda args, **kw: lance.update(args=args, **kw) or faux)
     bot_process.start()
     assert bot_process.FOLLOW_PARENT in lance["args"]
     assert lance["stdin"] is subprocess.PIPE
     with open(os.path.join(paths.BASE_DIR, "bot.py"), encoding="utf-8") as f:
         assert bot_process.FOLLOW_PARENT in f.read()
+
+
+# ── Succès Steam ─────────────────────────────────────────────────────────────
+
+@pytest.fixture
+def succes(monkeypatch):
+    demandes = []
+
+    def load(key, steam_id, appid, previous=()):
+        demandes.append((appid, [i["name"] for i in previous if i["done"]]))
+        return ([{"name": "Un", "desc": "", "done": bool(previous), "hidden": False, "icon": "", "icon_gray": ""}] if appid != 404 else []), "Coche-les."
+    monkeypatch.setattr("dashboard.routes_runs.steam_manager.load_achievements", load)
+    return demandes
+
+
+def test_relier_une_fiche_a_steam(client, creer, succes):
+    fiche = creer()
+    url = f"/api/game/{fiche}/steam"
+    assert client.post(url, json={}).status_code == 400  # pas encore reliée
+    for mauvais in ("12", 0, -5, True, 1.5):
+        assert client.post(url, json={"appid": mauvais}).status_code == 400
+    # Jeu sans succès : la fiche n'est pas reliée pour rien.
+    assert client.post(url, json={"appid": 404}).status_code == 404
+    assert not game_manager.load_game(fiche).get("steam_appid")
+    r = client.post(url, json={"appid": 1145360}).json
+    assert r["note"] == "Coche-les." and r["run"]["data"]["steam_appid"] == 1145360 and r["run"]["data"]["modules"]["checklist"]
+    client.post(f"/api/game/{fiche}/update", json={"field": "checklist.steam.items.0.done", "value": True})
+    client.post(url, json={})
+    assert succes[-1] == (1145360, ["Un"])
+
+
+def test_creer_un_run_avec_ses_succes_sans_cle(client, succes):
+    r = client.post("/api/games", json={"game": "Hades", "run_type": "cent", "steam_appid": 1145360})
+    assert r.status_code == 201 and r.json["warning"] == "Coche-les."
+    assert game_manager.load_game(r.json["file"])["checklist"]["steam"]["items"][0]["name"] == "Un"
+
+
+# ── Construire le parcours en jouant ─────────────────────────────────────────
+
+def noms(fiche):
+    d = game_manager.load_game(fiche)
+    return [s["name"] for s in d["steps"]], d["current_step"]
+
+
+def test_construire_en_jouant(client, creer):
+    fiche = creer(steps=[])
+    aller = lambda **p: client.post(f"/api/game/{fiche}/go", json=p)
+    assert aller(name="Manoir").status_code == 200 and noms(fiche) == (["Manoir"], 0)
+    aller(name="Jack Baker", type="boss")
+    assert noms(fiche) == (["Manoir", "Jack Baker"], 1)
+    # « J'ai fini le jeu » cliqué trop tôt : la suite reprend au bout.
+    client.post(f"/api/game/{fiche}/update", json={"field": "current_step", "value": 2})
+    aller(name="Bateau")
+    assert noms(fiche) == (["Manoir", "Jack Baker", "Bateau"], 2)
+    assert len({s["id"] for s in game_manager.load_game(fiche)["steps"]}) == 3
+    for mauvais in ({"name": ""}, {"name": "x" * 101}, {"name": "a", "type": "inconnu"}, {"name": "a", "type": ["boss"]}, {}):
+        assert aller(**mauvais).status_code == 400
+    assert noms(fiche) == (["Manoir", "Jack Baker", "Bateau"], 2)
+
+
+def test_une_fin_deja_posee_reste_au_bout(client, creer):
+    fiche = creer(steps=[{"name": "Manoir", "type": "story"}, {"name": "Fin", "type": "ending"}])
+    client.post(f"/api/game/{fiche}/go", json={"name": "Cave"})
+    assert noms(fiche) == (["Manoir", "Cave", "Fin"], 1)
+
+
+def test_un_speedrun_ne_se_construit_pas_en_jouant(client, creer):
+    fiche = creer(run_type="speedrun")
+    assert client.post(f"/api/game/{fiche}/go", json={"name": "Cave"}).status_code == 400
+
+
+# ── Overlay d'exemple ────────────────────────────────────────────────────────
+
+def test_exemple_dans_loverlay(client, creer, monkeypatch):
+    from dashboard import routes_overlay
+    monkeypatch.setattr(routes_overlay, "_demo_until", 0.0)
+    cle, obs = private_store.overlay_key(), dashboard_app.create_app().test_client()  # OBS n'est pas connecté
+    vu = lambda suite="": obs.get(f"/api/overlay?key={cle}{suite}").json["run"]
+    assert vu() is None and vu("&demo=1")["name"] == "Exemple"
+    # L'aperçu n'a rien changé dans OBS ; le bouton, si.
+    assert vu() is None
+    assert obs.post(f"/api/overlay/demo?key={cle}", json={"on": True}).status_code == 401
+    assert client.post("/api/overlay/demo", json={"on": True}).json == {"seconds": 300}
+    assert vu()["name"] == "Exemple"
+    # Même forme qu'un vrai run, qui passe toujours avant.
+    exemple = vu()
+    live_state.set_current(creer())
+    assert vu()["game"] == "Resident Evil 7" and vu("&demo=1").keys() == exemple.keys()
+    assert vu()["progress"].keys() == exemple["progress"].keys() and vu()["modules"].keys() == exemple["modules"].keys()

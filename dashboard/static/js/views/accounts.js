@@ -22,12 +22,13 @@ export function twitchPanel(zone, onConnected, reconnect = false) {
     if (t.connected && !reconnect) {
       const channel = h('input', { type: 'text', value: t.channel, placeholder: 'nom_de_ta_chaine', maxLength: 26 });
       return [
-        h('p', {}, t.renewable ? ['Le bot parle avec le compte ', h('strong', {}, t.login), '. La connexion se renouvelle toute seule.']
+        t.expired ? h('p', { class: 'warn' }, 'La connexion à Twitch ne marche plus. Reconnecte-toi pour que le bot revienne dans le chat.')
+          : h('p', {}, t.renewable ? ['Le bot parle avec le compte ', h('strong', {}, t.login), '. La connexion se renouvelle toute seule.']
           : 'Le bot utilise le jeton écrit dans le fichier .env. Il finira par expirer : reconnecte-toi ici pour ne plus avoir à t’en occuper.'),
         h('form', { onsubmit: async e => { e.preventDefault(); if (await attempt(() => call('/api/twitch/channel', 'POST', { channel: channel.value }), 'Chaîne enregistrée')) redraw(); } },
-          field('Chaîne à suivre', h('div', { class: 'row' }, channel, h('button', { class: 'btn', type: 'submit' }, 'Enregistrer')), 'Celle où le bot lit et répond. Relance le bot après un changement.')),
+          field('Chaîne à suivre', h('div', { class: 'row' }, channel, h('button', { class: 'btn', type: 'submit' }, 'Enregistrer')), 'Celle où le bot lit et répond. Il change de chat tout seul.')),
         h('div', { class: 'row' },
-          !t.renewable && h('button', { class: 'btn primary', type: 'button', onclick: () => twitchPanel(zone, onConnected, true) }, 'Me reconnecter'),
+          (t.expired || !t.renewable) && h('button', { class: 'btn primary', type: 'button', onclick: () => twitchPanel(zone, onConnected, true) }, 'Me reconnecter'),
           h('button', {
             class: 'btn', type: 'button',
             onclick: () => confirmDialog('Déconnecter le compte Twitch ?', 'Le bot ne pourra plus lire ni répondre dans le chat. Il faudra te reconnecter pour le relancer.', 'Déconnecter',
@@ -87,7 +88,7 @@ export function steamPanel(zone) {
         if (result) { await loadAccounts(); steamPanel(zone); zone.prepend(h('p', { class: 'good' }, `Connecté : ${result.games} jeux trouvés.`)); }
       },
     },
-    h('p', {}, 'Facultatif. Permet de choisir un jeu dans ta bibliothèque et de récupérer ses succès, en français quand ils sont traduits.'),
+    h('p', {}, 'Facultatif : la liste des succès d’un jeu s’affiche sans compte. Avec ta clé, tu choisis aussi tes jeux dans ta bibliothèque, et les succès déjà débloqués se cochent tout seuls.'),
     field('Clé Steam', key, ['À créer sur ', h('a', { href: 'https://steamcommunity.com/dev/apikey', target: '_blank', rel: 'noopener' }, 'steamcommunity.com/dev/apikey'), ', avec localhost comme nom de domaine.']),
     field('Identifiant Steam', id, 'Dans Steam : ton pseudo en haut à droite, puis « Détails du compte ». Les détails des jeux de ton profil doivent être publics.'),
     h('button', { class: 'btn primary', type: 'submit' }, s.connected ? 'Changer de compte Steam' : 'Connecter Steam'));

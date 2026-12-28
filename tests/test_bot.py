@@ -7,8 +7,9 @@ import types
 import pytest
 
 import bot as bot_module
-from modules import game_manager, live_state
-from modules.settings_manager import COMMANDS, save_settings
+from modules import game_manager, live_state, paths
+from modules.settings_manager import COMMANDS, default_settings, load_settings, save_settings
+from modules.storage import write_json
 
 
 class FauxChat:
@@ -40,6 +41,15 @@ class FauxChat:
 @pytest.fixture
 def chat():
     return FauxChat()
+
+
+@pytest.fixture
+def anciens_reglages():
+    """Fichier enregistré quand les noms des commandes étaient encore fixes."""
+    reglages = default_settings()
+    reglages["chat"] = {"commands": {key: {"enabled": True, "cooldown": cooldown} for key, (_, _, cooldown) in COMMANDS.items()},
+                        "norage": {"minutes": 10, "max_minutes": 0}}
+    write_json(paths.SETTINGS_FILE, reglages)
 
 
 def test_toutes_les_commandes_sont_decrites(chat):
@@ -121,7 +131,98 @@ def test_delai_pour_les_viewers_mais_pas_les_mods(chat):
     assert len(chat.dit("!roadmap", mod=True)) == 1
 
 
-def test_chaque_norage_compte_par_defaut(chat):
+def test_une_installation_neuve_a_des_commandes_neutres(chat, creer):
+    live_state.set_current(creer())
+    commandes = load_settings()["chat"]["commands"]
+    # Éteintes : les viewers y agissent sur le stream, au streamer de le vouloir.
+    assert [chat.dit(mot) for mot in ("!timer", "!difficile", "!norage", "!nightmare", "!nm")] == [[]] * 5
+    assert [chat.dit(mot, mod=True) for mot in ("!timerstop", "!timerreset")] == [[]] * 2
+    save_settings({"chat": {"commands": {key: {"enabled": True} for key in ("norage", "nightmare", "timerreset")}}})
+    assert "10 min" in chat.dit("!timer")[0]
+    assert chat.dit("!difficile", author="alice") == ["😈 @alice demande le mode Difficile !"]
+    assert chat.dit("!timerstop", mod=True) == ["⏳ Timer remis à zéro."]
+    assert chat.dit("!norage") == chat.dit("!nm") == chat.dit("!timerreset", mod=True) == []
+    assert [key for key, c in commandes.items() if not c["enabled"]] == ["norage", "nightmare", "timerreset"]
+
+
+def test_une_mise_a_jour_garde_les_commandes_connues(chat, creer, anciens_reglages):
+    live_state.set_current(creer())
+    def verifier():
+        reglages = load_settings()["chat"]
+        assert reglages["commands"]["nightmare"]["names"] == ["nightmare", "nm"]
+        assert all(c["enabled"] and key in c["names"] for key, c in reglages["commands"].items())
+        assert (reglages["norage"]["label"], reglages["nightmare"]["label"]) == ("no rage", "Nightmare")
+    verifier()
+    save_settings({"channel_name": "Autre réglage"})  # le fichier passe au nouveau format
+    verifier()
+    assert len(chat.dit("!norage")) == 1 and chat.dit("!timer") == []
+
+
+def test_renommer_une_commande_sans_relancer_le_bot(chat):
+    save_settings({"chat": {"commands": {"death": {"names": ["!Mort", "rip"]}}}})
+    assert chat.dit("!mort", mod=True) == ["💀 Morts : 1"]
+    assert chat.dit("!RIP", mod=True) == ["💀 Morts : 2"]
+    assert chat.dit("!death", mod=True) == []
+    assert "réservée aux modérateurs" in chat.dit("!mort")[0]  # les droits suivent la commande
+    assert chat.bot.deaths.count == 2
+
+
+def test_les_messages_citent_le_nom_choisi(chat, creer):
+    live_state.set_current(creer(run_type="speedrun"))
+    save_settings({"chat": {"commands": {"split": {"names": ["valide"]}}}})
+    assert "utilise !valide" in chat.dit("!next", mod=True)[0]
+
+
+def test_raccourci_de_compteur_absent_ignore(chat, creer):
+    live_state.set_current(creer())
+    assert chat.dit("!addlife", mod=True) == chat.dit("!addlife") == []
+
+
+def perso(*names, reply="Salut", **options):
+    return {"names": list(names), "reply": reply, "mod": False, "cooldown": 10, "enabled": True, **options}
+
+
+def test_commande_creee_par_le_streamer(chat, creer):
+    save_settings({"chat": {"custom": [perso("discord", "serveur", reply="@{pseudo} joue à {jeu}, {morts} morts : {inconnu}")]}})
+    assert chat.dit("!discord", author="alice") == ["@alice joue à aucun jeu, 0 morts : {inconnu}"]
+    assert chat.dit("!discord") == []  # délai
+    live_state.set_current(creer(game="{pseudo} le jeu"))
+    chat.dit("!death", mod=True)
+    assert chat.dit("!Serveur du texte", author="mod", mod=True) == ["@mod joue à {pseudo} le jeu, 1 morts : {inconnu}"]
+
+
+def test_commande_creee_reservee_ou_eteinte(chat):
+    save_settings({"chat": {"custom": [perso("staff", mod=True), perso("off", enabled=False)]}})
+    assert "réservée aux modérateurs" in chat.dit("!staff")[0]
+    assert chat.dit("!staff", mod=True) == ["Salut"]
+    assert chat.dit("!off", mod=True) == []
+
+
+def test_une_commande_creee_na_pas_le_delai_dune_autre(chat):
+    # « norage » est la clé de !timer sur une installation neuve : le mot est libre.
+    save_settings({"chat": {"commands": {"norage": {"enabled": True, "cooldown": 60}}, "custom": [perso("norage")]}})
+    assert len(chat.dit("!timer")) == 1 and chat.dit("!norage") == ["Salut"]
+
+
+def test_commande_supprimee(chat):
+    save_settings({"chat": {"commands": {"roadmap": {"removed": True}, "add": {"removed": True}}}})
+    assert chat.dit("!roadmap", mod=True) == chat.dit("!add boss", mod=True) == chat.dit("!addboss", mod=True) == []
+    assert "!roadmap" not in chat.dit("!commandes")[0]
+    save_settings({"chat": {"custom": [perso("roadmap")]}})
+    assert chat.dit("!roadmap") == ["Salut"]
+
+
+def test_liste_des_commandes(chat):
+    save_settings({"chat": {"commands": {"roadmap": {"enabled": False}, "carriere": {"names": ["stats", "bilan"]}},
+                            "custom": [perso("discord"), perso("staff", mod=True), perso("off", enabled=False)]}})
+    assert chat.dit("!commandes") == ["📋 Commandes : !run, !objectif, !step, !boss, !progress, !succes, !chrono, !stats, !legacy, !discord"]
+
+
+def test_point_dexclamation_seul(chat):
+    assert chat.dit("!") == chat.dit("!   ") == chat.dit("bonjour") == []
+
+
+def test_chaque_norage_compte_par_defaut(chat, anciens_reglages):
     """Un autre bot peut lancer un effet sur la même commande : en ignorer une
     désynchroniserait le timer de l'effet."""
     for i in range(1, 16):
@@ -129,7 +230,7 @@ def test_chaque_norage_compte_par_defaut(chat):
     assert chat.bot.timer.remaining_seconds > 145 * 60
 
 
-def test_norage_est_plafonne(chat):
+def test_norage_est_plafonne(chat, anciens_reglages):
     save_settings({"chat": {"norage": {"minutes": 10, "max_minutes": 15}, "commands": {"norage": {"cooldown": 0}}}})
     assert "10 min" in chat.dit("!norage")[0]
     assert "15 min" in chat.dit("!norage")[0] or "14 min" in chat.sent[0]
@@ -139,7 +240,7 @@ def test_norage_est_plafonne(chat):
     assert chat.bot.timer.remaining_seconds == 0
 
 
-def test_nightmare_demande_puis_silence(chat, creer):
+def test_nightmare_demande_puis_silence(chat, creer, anciens_reglages):
     f = creer()
     live_state.set_current(f)
     assert chat.dit("!nm", author="alice") == ["😈 @alice demande le mode Nightmare !"]
@@ -150,12 +251,12 @@ def test_nightmare_demande_puis_silence(chat, creer):
     assert data["run"]["days"] == []
 
 
-def test_nightmare_sans_run(chat, creer):
+def test_nightmare_sans_run(chat, creer, anciens_reglages):
     assert "Aucun run en cours" in chat.dit("!nm")[0]
     assert chat.dit("!nm") == []  # l'erreur ne se répète pas en boucle
 
 
-def test_nightmare_run_termine(chat, creer):
+def test_nightmare_run_termine(chat, creer, anciens_reglages):
     live_state.set_current(creer())
     chat.dit("!finishrun", mod=True)
     assert "terminé" in chat.dit("!nm")[0]
@@ -185,3 +286,31 @@ def test_speedrun_depuis_le_chat(chat, creer):
     with game_manager.edit_game(f) as data:
         chrono.apply(data, "start")
     assert "En cours" in chat.dit("!split", mod=True)[0]
+
+
+def test_next_construit_le_parcours(chat, creer):
+    f = creer(steps=[])
+    live_state.set_current(f)
+    assert "suivi d'un nom" in chat.dit("!next", mod=True)[0]
+    assert "Vieux moulin" in chat.dit("!next  Vieux   moulin", mod=True)[0]
+    chat.dit("!next Crypte", mod=True)
+    # Caractère invisible ajouté par certains tchats : ce n'est pas une étape.
+    assert "terminé" in chat.dit("!next \U000e0000", mod=True)[0]
+    d = game_manager.load_game(f)
+    assert [s["name"] for s in d["steps"]] == ["Vieux moulin", "Crypte"] and d["current_step"] == 2
+    chat.dit("!next Pirate")
+    assert len(game_manager.load_game(f)["steps"]) == 2
+
+
+def test_next_avec_un_nom_ne_saute_pas_une_etape_prevue(chat, creer):
+    f = creer()  # Manoir, Jack Baker, Fin
+    live_state.set_current(f)
+    chat.dit("!next vite", mod=True)
+    d = game_manager.load_game(f)
+    assert len(d["steps"]) == 3 and d["current_step"] == 1
+    chat.dit("!next Grenier", mod=True)
+    d = game_manager.load_game(f)
+    assert [s["name"] for s in d["steps"]] == ["Manoir", "Jack Baker", "Grenier", "Fin"] and d["current_step"] == 2
+    chat.dit("!next", mod=True)
+    chat.dit("!next", mod=True)
+    assert "déjà terminé" in chat.dit("!next Encore", mod=True)[0]

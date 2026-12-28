@@ -106,7 +106,7 @@ def normalize(data: dict) -> dict:
 def new_run(game: str, run_type: str, *, name: str = "", modules=None, steps=None,
             collectibles=None, cover=None, steam_appid=None, checklist_items=None) -> dict:
     game = _text(game, "Le nom du jeu", 100)
-    if run_type not in RUN_TYPES:
+    if not isinstance(run_type, str) or run_type not in RUN_TYPES:
         raise UserError("Type de run inconnu.")
     active = RUN_TYPES[run_type]["modules"] if modules is None else modules
     if not isinstance(active, list) or any(m not in MODULES for m in active):
@@ -127,28 +127,35 @@ def new_run(game: str, run_type: str, *, name: str = "", modules=None, steps=Non
         "collectibles": {},
         "checklist": {},
     }
-    for label in collectibles or []:
-        add_collectible(data, label.get("label"), label.get("total"), label.get("icon", ""))
+    for c in collectibles or []:
+        add_collectible(data, c.get("label"), c.get("total"), c.get("icon", ""), key=c.get("key"))
     if steam_appid is not None:
-        if not _is_int(steam_appid) or steam_appid <= 0:
-            raise UserError("Identifiant Steam invalide.")
-        data["steam_appid"] = steam_appid
+        data["steam_appid"] = check_appid(steam_appid)
     if checklist_items:
         data["checklist"]["steam"] = steam_checklist(checklist_items)
     return normalize(data)
+
+
+def check_appid(value) -> int:
+    if not _is_int(value) or value <= 0:
+        raise UserError("Identifiant Steam invalide.")
+    return value
 
 
 def steam_checklist(items: list[dict]) -> dict:
     return {"label": "Succès Steam", "icon": "🏆", "items": items}
 
 
-def add_collectible(data: dict, label, total, icon="") -> str:
+def add_collectible(data: dict, label, total, icon="", key=None) -> str:
     """Ajoute un compteur et renvoie sa clé. La clé vient du libellé, pour que
-    « Boss » réponde à !boss et !add boss dans le chat."""
+    « Boss » réponde à !boss et !add boss dans le chat. ``key`` : celle d'une fiche
+    partagée, qui peut différer du libellé ; une clé mal formée est ignorée."""
     label = _text(label, "Le nom du compteur", 40)
     if not _is_int(total) or not 1 <= total <= 9999:
         raise UserError("Le total du compteur doit être un nombre entre 1 et 9999.")
-    key = slugify(label)
+    if not isinstance(key, str) or key != slugify(key):
+        key = None
+    key = key or slugify(label)
     if not key:
         raise UserError("Le nom du compteur doit contenir au moins une lettre ou un chiffre.")
     if key in data["collectibles"]:
@@ -173,7 +180,7 @@ def clean_steps(value, known=()) -> list[dict]:
         if not isinstance(s, dict):
             raise UserError("Liste d'étapes invalide.")
         kind = s.get("type", "story")
-        if kind not in STEP_TYPES:
+        if not isinstance(kind, str) or kind not in STEP_TYPES:
             raise UserError("Type d'étape inconnu.")
         step_id = s.get("id")
         if _is_int(step_id) and step_id in free:
@@ -190,6 +197,27 @@ def clean_steps(value, known=()) -> list[dict]:
             step["boss"] = _text(s.get("boss") or step["name"], "Le nom du boss", 100)
         steps.append(step)
     return steps
+
+
+def next_is_open(data: dict) -> bool:
+    """Rien n'est prévu après l'étape en cours, sauf peut-être la fin du jeu. Même
+    règle que le bloc « Où vas-tu ensuite ? » de la page En direct."""
+    steps, i = data["steps"], data["current_step"]
+    if steps and steps[-1]["type"] == "ending":
+        return i + 1 < len(steps) and steps[i + 1]["type"] == "ending"
+    return i >= len(steps) - 1
+
+
+def go_to_new_step(data: dict, name, kind="story"):
+    """Construire le parcours en jouant : ajoute l'étape où le streamer arrive,
+    juste après celle en cours, et y passe. Une « Fin » déjà posée reste au bout."""
+    if data["modules"]["chrono"]:
+        raise UserError("Sur un speedrun, prépare les étapes avant de lancer le chrono.")
+    place = min(data["current_step"] + 1, len(data["steps"]))
+    steps = [*data["steps"][:place], {"name": name, "type": kind}, *data["steps"][place:]]
+    _replace_steps(data, clean_steps(steps, known=[s["id"] for s in data["steps"]]))
+    data["current_step"] = place
+    data["modules"]["steps"] = True
 
 
 def _replace_steps(data: dict, steps: list[dict]):
@@ -292,7 +320,7 @@ def update_field(data: dict, field: str, value):
             data["run"]["name"] = _text(value, "Le nom du run", 60)
             return data["run"]["name"]
         case ["run", "type"]:
-            if value not in RUN_TYPES:
+            if not isinstance(value, str) or value not in RUN_TYPES:
                 raise UserError("Type de run inconnu.")
             data["run"]["type"] = value
             return value

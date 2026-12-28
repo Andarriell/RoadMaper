@@ -23,9 +23,24 @@ if not exist ".venv-logiciel\Scripts\python.exe" (
 echo.
 echo   Termine : dist\RoadMaper\RoadMaper.exe
 echo   Le dossier dist\RoadMaper est a garder en entier.
+
+rem L'installateur, en plus, si Inno Setup est la : https://jrsoftware.org/isdl.php
+set "ISCC="
+for %%I in (".outils\innosetup\ISCC.exe" "%ProgramFiles%\Inno Setup 7\ISCC.exe" "%ProgramFiles(x86)%\Inno Setup 6\ISCC.exe") do if not defined ISCC if exist %%I set "ISCC=%%~I"
+if not defined ISCC (
+    echo.
+    echo   Pas d'installateur : il faut Inno Setup, https://jrsoftware.org/isdl.php
+    goto fin
+)
+set "VERSION="
+for /f "tokens=2 delims== " %%V in ('findstr /b /c:"VERSION = " modules\version.py') do set "VERSION=%%~V"
+"%ISCC%" /Qp /DVersion=%VERSION% installateur.iss || goto echec
+echo   Installateur : dist\RoadMaper-Installation-%VERSION%.exe
+
+:fin
 echo.
 pause
-exit /b
+exit /b 0
 
 :echec
 echo.

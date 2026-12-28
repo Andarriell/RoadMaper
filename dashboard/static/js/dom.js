@@ -33,7 +33,8 @@ export function region(el, data, render, force = false) {
   const key = JSON.stringify(data);
   if (!force && drawn.get(el) === key) return;
   const active = document.activeElement;
-  const typing = el.contains(active) && active.matches('input, textarea, select');
+  // Une case garde le focus après le clic, mais il n'y a rien à y perdre.
+  const typing = el.contains(active) && active.matches('input:not([type=checkbox]), textarea, select');
   if (!force && typing) return;
   const scrolls = [...el.querySelectorAll('[data-scroll]')].map(s => [s.dataset.scroll, s.scrollTop]);
   const focusKey = el.contains(active) ? active.dataset.focus : null;
@@ -49,7 +50,7 @@ export function region(el, data, render, force = false) {
     const target = el.querySelector(`[data-scroll="${name}"]`);
     if (target) target.scrollTop = top;
   }
-  if (focusKey) el.querySelector(`[data-focus="${focusKey}"]`)?.focus({ preventScroll: true });
+  if (focusKey) el.querySelector(`[data-focus="${CSS.escape(focusKey)}"]`)?.focus({ preventScroll: true });
 }
 
 export function toast(message, kind = '') {
@@ -59,7 +60,7 @@ export function toast(message, kind = '') {
   // Repasse devant une fenêtre ouverte entre-temps : son voile cacherait le message.
   if (box.showPopover) { box.hidePopover(); box.showPopover(); }
   while (box.children.length > 3) box.firstChild.remove();
-  setTimeout(() => el.remove(), kind === 'error' ? 6000 : 2400);
+  setTimeout(() => el.remove(), Math.max(kind === 'error' ? 6000 : 2400, message.length * 60)); // le temps de lire
 }
 
 // Boîte de dialogue native : le navigateur gère le focus et la touche Échap.
@@ -89,6 +90,6 @@ export function field(label, input, hint) {
 
 export function toggle(label, checked, onchange, hint) {
   return h('label', { class: 'toggle' },
-    h('input', { type: 'checkbox', checked, onchange: e => onchange(e.target.checked, e.target) }),
+    h('input', { type: 'checkbox', checked, data: { focus: `case ${label}` }, onchange: e => onchange(e.target.checked, e.target) }),
     h('span', {}, label, hint && h('small', {}, hint)));
 }

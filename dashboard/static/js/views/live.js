@@ -1,8 +1,9 @@
 import { confirmDialog, field, h, openDialog, region, toast, toggle } from '../dom.js';
 import { attempt, call } from '../api.js';
 import { route } from '../route.js';
-import { stepEditor } from '../step_editor.js';
-import { catalog, refresh, runAction, store, update } from '../store.js';
+import { pickSteamGame } from '../steam_search.js';
+import { kinds, stepEditor } from '../step_editor.js';
+import { catalog, command, refresh, runAction, store, update } from '../store.js';
 import { chronoElapsed, drawTime, formatDelta, formatMs, formatTimer } from '../time.js';
 
 let zones = null;
@@ -10,14 +11,19 @@ let frame = 0;
 let filter = 'tout';
 let sheets = [];
 let byKeyboard = false;
+const revealed = new Set();
+const pictures = new Map();
 
 export function enter(main) {
   zones = Object.fromEntries(['picker', 'notice', 'hero', 'left', 'right'].map(k => [k, h('div', { class: `zone-${k}` })]));
   main.append(zones.picker, zones.notice, zones.hero, h('div', { class: 'below' }, zones.left, zones.right));
   // Après un clic à la souris, le bouton rend le focus : sinon Espace le
   // déclencherait de nouveau (« Annuler la dernière »…) au lieu de valider l'étape.
-  // Au clavier, detail vaut 0 et le focus reste en place.
-  zones.hero.addEventListener('click', e => { if (e.detail > 0) document.activeElement?.blur(); });
+  // Au clavier, detail vaut 0 et le focus reste en place. Un champ de texte, lui, le
+  // garde toujours : sinon taper « Manoir » compterait une mort (raccourci M).
+  zones.hero.addEventListener('click', e => { if (e.detail > 0 && document.activeElement?.matches('button, a')) document.activeElement.blur(); });
+  goKind = 'story';
+  goText = '';
   document.addEventListener('keydown', shortcuts);
   tick();
   draw();
@@ -47,7 +53,7 @@ export function draw(force = false) {
   region(zones.notice, [run?.file, live], () => notice(run, live), force);
   region(zones.hero, [run, timer, show.deaths], () => run ? hero(run, timer) : empty(live), force);
   region(zones.left, [run?.file, run?.data.steps, run?.data.current_step, run?.data.modules, run?.data.checklist,
-    run?.data.chrono.splits, run?.data.chrono.best, run?.data.chrono.state, filter], () => run && [steps(run.data), checklist(run.data)], force);
+    run?.data.chrono.splits, run?.data.chrono.best, run?.data.chrono.state, filter, revealed.size], () => run && [steps(run.data), checklist(run.data)], force);
   region(zones.right, [run?.file, run?.data.collectibles, run?.data.modules, run?.data.objectifs, run?.data.run, show],
     () => run && [counters(run.data), show.objectifs && objectifs(run.data), about(run)], force);
 }
@@ -116,10 +122,10 @@ function hero(run, timer) {
       h('div', { class: 'hero-text' },
         h('div', { class: 'hero-title' },
           h('h1', {}, d.game),
-          h('p', {}, d.run.name, done && `, terminé le ${d.run.finished}`, timer > 0 && h('span', { class: 'timer' }, `Timer no rage : ${formatTimer(timer)}`))),
-        d.nightmare.active && !done && h('p', { class: 'nightmare' }, h('strong', {}, 'Nightmare'),
+          h('p', {}, d.run.name, done && `, terminé le ${d.run.finished}`, timer > 0 && h('span', { class: 'timer' }, `Timer : ${formatTimer(timer)}`))),
+        d.nightmare.active && !done && h('p', { class: 'nightmare' }, h('strong', {}, store.settings.chat.nightmare.label),
           d.nightmare.by && ` demandé par ${d.nightmare.by}`,
-          h('button', { class: 'link', type: 'button', onclick: () => update('nightmare', false, 'Nightmare retiré') }, 'Retirer')),
+          h('button', { class: 'link', type: 'button', onclick: () => update('nightmare', false, 'Mode retiré') }, 'Retirer')),
         m.chrono ? chronoBlock(d) : m.steps ? stepBlock(d) : h('p', { class: 'now' }, progressText(run.progress))),
       h('div', { class: 'hero-side' },
         m.death && store.settings.sections.deaths && deathBlock(run),
@@ -140,18 +146,49 @@ function progressText(p) {
 
 function stepBlock(d) {
   const total = d.steps.length, i = d.current_step, step = d.steps[i], next = d.steps[i + 1];
-  if (!total) return h('p', { class: 'now-desc' }, 'Aucune étape pour ce run. Ajoute-les plus bas, une par une.');
+  if (!total) return goForm('Où commences-tu ?', 'Tu n’as rien à préparer : écris où tu es, puis chaque endroit où tu arrives. Le parcours se dessine tout seul.');
+  // Rien n'est prévu après, sauf la fin : le parcours se construit en jouant.
+  const open = d.steps.at(-1).type === 'ending' ? next?.type === 'ending' : i >= total - 1;
   return [
     h('p', { class: `now ${step?.type || 'ending'}` }, step ? step.name : 'Parcours terminé'),
     step?.description && h('p', { class: 'now-desc' }, step.description),
     next && h('p', { class: 'then' }, 'Ensuite : ', next.name),
+    open && goForm('Où vas-tu ensuite ?'),
     h('div', { class: 'row' },
       h('button', {
-        class: 'btn primary big', type: 'button', disabled: i >= total, data: { focus: 'suivante' },
+        class: `btn big${open ? '' : ' primary'}`, type: 'button', disabled: i >= total, data: { focus: 'suivante' },
         title: 'Raccourci : N', onclick: () => update('current_step', i + 1),
-      }, step?.type === 'boss' ? 'Boss vaincu' : 'Étape suivante'),
+      }, open && !next ? 'J’ai fini le jeu' : step?.type === 'boss' ? 'Boss vaincu' : 'Étape suivante'),
       h('button', { class: 'btn big quiet', type: 'button', disabled: i === 0, onclick: () => update('current_step', i - 1) }, 'Revenir')),
   ];
+}
+
+// Gardés hors du bloc : une mort comptée dans le chat le redessine.
+let goKind = 'story';
+let goText = '';
+
+function goForm(label, hint) {
+  const input = h('input', {
+    type: 'text', maxLength: 100, autocomplete: 'off', placeholder: 'Nom du lieu ou du boss', value: goText, data: { focus: 'ou-aller' },
+    oninput: () => { goText = input.value; },
+  });
+  const kindZone = h('div', {});
+  const pick = value => { goKind = value; kindZone.replaceChildren(kinds(value, v => { pick(v); input.focus(); })); };
+  pick(goKind);
+  return h('form', {
+    class: 'go', onsubmit: async e => {
+      e.preventDefault();
+      const name = input.value.trim() || (goKind === 'ending' ? 'Fin' : '');
+      if (!name) { input.focus(); return; }
+      const kind = goKind;
+      goKind = 'story';
+      goText = '';
+      input.disabled = true; // rend la zone à l'affichage, qui attend sinon la fin de la saisie
+      const result = await runAction('go', { name, type: kind }, `Te voilà : ${name}`);
+      if (!result) { goKind = kind; goText = name; input.disabled = false; input.focus(); return; }
+      zones?.hero.querySelector('[data-focus="ou-aller"]')?.focus();
+    },
+  }, field(label, input, hint), h('div', { class: 'row' }, kindZone, h('button', { class: 'btn primary', type: 'submit' }, 'J’y suis')));
 }
 
 function chronoBlock(d) {
@@ -223,7 +260,7 @@ function steps(d) {
         h('span', { class: 'step-name' }, s.name),
         timed && delta !== null && c.state !== 'idle' && h('span', { class: `delta ${delta <= 0 ? 'ahead' : 'behind'}` }, formatDelta(delta)),
         timed && h('span', { class: 'split' }, formatMs(split ?? bestSplits[i])));
-    })) : h('p', { class: 'hint' }, 'Les étapes dessinent ton parcours ici, dans le chat avec !step et dans l’overlay.'));
+    })) : h('p', { class: 'hint' }, `Les étapes dessinent ton parcours ici, dans le chat avec ${command('step')} et dans l’overlay.`));
 }
 
 function editSteps(d) {
@@ -260,27 +297,60 @@ function checklist(d) {
   const refreshButton = d.steam_appid && h('button', {
     class: 'btn small', type: 'button', onclick: async e => {
       e.target.disabled = true;
-      await runAction('steam', {}, 'Succès mis à jour');
+      await loadSteam({});
       e.target.disabled = false;
     },
   }, 'Actualiser depuis Steam');
+  const linkButton = !d.steam_appid && h('button', {
+    class: 'btn small', type: 'button', onclick: () => pickSteamGame(d.game, g => loadSteam({ appid: g.appid })),
+  }, 'Trouver le jeu sur Steam');
   const lists = Object.entries(d.checklist);
   if (!lists.length) {
-    return h('section', {}, h('div', { class: 'section-head' }, h('h2', {}, 'Succès'), refreshButton),
-      h('p', { class: 'hint' }, d.steam_appid ? 'Pas encore chargés.' : "Ce jeu n'est pas relié à Steam. Ajoute-le depuis ta bibliothèque Steam pour récupérer ses succès."));
+    return h('section', {}, h('div', { class: 'section-head' }, h('h2', {}, 'Succès'), refreshButton || linkButton),
+      h('p', { class: 'hint' }, d.steam_appid ? 'Pas encore chargés.' : 'Relie ce jeu à Steam pour afficher la liste de ses succès. Aucun compte n’est nécessaire.'));
   }
   return lists.map(([key, list]) => {
     const done = list.items.filter(i => i.done).length;
     const visible = { tout: () => true, reste: i => !i.done, fait: i => i.done }[filter];
+    const old = d.steam_appid && list.items.some(i => i.icon === undefined);
     return h('section', {},
-      h('div', { class: 'section-head' }, h('h2', {}, list.label), h('p', { class: 'count' }, `${done} sur ${list.items.length}`), refreshButton),
+      h('div', { class: 'section-head' }, h('h2', {}, list.label), h('p', { class: 'count' }, `${done} sur ${list.items.length}`), refreshButton || linkButton),
+      old && h('p', { class: 'hint' }, 'Clique sur « Actualiser depuis Steam » pour afficher les images et toutes les descriptions.'),
       h('div', { class: 'segments', role: 'group', 'aria-label': 'Filtrer' },
         [['tout', 'Tous'], ['reste', 'À débloquer'], ['fait', 'Débloqués']].map(([value, label]) => h('button', {
           type: 'button', 'aria-pressed': String(filter === value), onclick: () => { filter = value; draw(); },
         }, label))),
-      h('ul', { class: 'checks', data: { scroll: `succes-${key}` } }, list.items.map((item, i) => visible(item) && h('li', {},
-        toggle(item.name, item.done, v => update(`checklist.${key}.items.${i}.done`, v), item.desc)))));
+      h('ul', { class: 'checks', data: { scroll: `succes-${key}` } }, list.items.map((item, i) => visible(item) && achievement(d, item, `checklist.${key}.items.${i}.done`))));
   });
+}
+
+async function loadSteam(payload) {
+  const result = await runAction('steam', payload);
+  if (result) toast(result.note || 'Succès mis à jour');
+}
+
+// La même image resert à chaque redessin : recréée, elle clignoterait.
+function picture(id, appid, name) {
+  if (!name) return null;
+  const key = `${id} ${name}`;
+  if (!pictures.has(key)) {
+    pictures.set(key, h('img', {
+      src: `https://cdn.cloudflare.steamstatic.com/steamcommunity/public/images/apps/${appid}/${name}`,
+      alt: '', loading: 'lazy', width: 48, height: 48,
+    }));
+  }
+  return pictures.get(key);
+}
+
+function achievement(d, item, path) {
+  const id = `${store.state.run.file} ${path}`;
+  // Un succès caché raconte souvent l'histoire : c'est au streamer de choisir.
+  const secret = item.hidden && item.desc && !item.done && !revealed.has(id);
+  return h('li', { class: 'achievement' },
+    picture(id, d.steam_appid, (item.done ? item.icon : item.icon_gray) || item.icon),
+    h('div', {},
+      toggle(item.name, item.done, v => update(path, v), !secret && item.desc),
+      secret && h('button', { class: 'link', type: 'button', 'aria-label': `Voir la description de ${item.name}`, onclick: () => { revealed.add(id); draw(); } }, 'Succès caché, voir la description')));
 }
 
 // ── Compteurs ───────────────────────────────────────────────────────────────
@@ -290,7 +360,7 @@ function counters(d) {
   return h('section', {},
     h('div', { class: 'section-head' }, h('h2', {}, 'Compteurs'),
       h('button', { class: 'btn small', type: 'button', onclick: addCounter }, 'Ajouter')),
-    Object.keys(d.collectibles).length === 0 && h('p', { class: 'hint' }, 'Boss, artefacts, cœurs… Dans le chat, un modérateur écrit !add suivi du nom du compteur.'),
+    Object.keys(d.collectibles).length === 0 && h('p', { class: 'hint' }, `Boss, artefacts, cœurs… Dans le chat, un modérateur écrit ${command('add')} suivi du nom du compteur.`),
     h('ul', { class: 'counters' }, Object.entries(d.collectibles).map(([key, c]) => h('li', {},
       h('div', { class: 'counter-top' },
         h('span', { class: 'counter-name' }, c.icon && `${c.icon} `, c.label),
@@ -358,7 +428,7 @@ function about(run) {
 
 export function removeSheet({ file, game, run, live }, done) {
   confirmDialog('Supprimer cette fiche ?',
-    `${game}, ${run.name}. ${live ? 'Elle est en direct : ton overlay n’affichera plus de jeu. ' : ''}L’historique de ta chaîne reste, et une copie de la fiche est gardée dans userdata/corbeille.`,
+    `${game}, ${run.name}. ${live ? 'Elle est en direct : ton overlay n’affichera plus de jeu. ' : ''}L’historique de ta chaîne reste, et tu peux restaurer la fiche depuis la corbeille, dans la page Jeux.`,
     'Supprimer', async () => { if (await attempt(() => call(`/api/game/${file}`, 'DELETE'), 'Fiche supprimée')) done(); });
 }
 
@@ -373,7 +443,7 @@ function resetSheet(run) {
     },
   },
   h('p', {}, `${d.game}, ${d.run.name} repart du début : étapes, compteurs, objectifs cochés, essais, et les morts (${run.deaths}).`),
-  h('p', { class: 'hint' }, 'Tes listes et tes réglages restent, l’historique de ta chaîne aussi. Une copie de la fiche, sans les morts, part dans userdata/corbeille.'),
+  h('p', { class: 'hint' }, 'Tes listes et tes réglages restent, l’historique de ta chaîne aussi. Une copie de la fiche, sans les morts, part dans la corbeille de la page Jeux.'),
   unlocked > 0 && option('achievements', `Décocher aussi les succès débloqués (${unlocked})`, d.steam_appid && '« Actualiser depuis Steam » les recoche.'),
   best && option('record', `Effacer aussi le record (${formatMs(best.total)}) et les meilleurs temps`),
   h('div', { class: 'row end' },

@@ -8,7 +8,7 @@ from flask import Blueprint, jsonify, request, send_from_directory
 import config
 from dashboard import bot_process
 from dashboard.web import body
-from modules import private_store, settings_manager as sm, steam_manager, twitch_api
+from modules import live_state, private_store, settings_manager as sm, steam_manager, twitch_api
 from modules.errors import UserError
 from modules.paths import BRANDING_DIR
 
@@ -79,6 +79,7 @@ def api_accounts():
     return jsonify({
         "twitch": {
             "connected": twitch_api.is_configured(),
+            "expired": live_state.bot_status()["fix"] == "compte",
             "login": twitch.get("login", ""),
             "renewable": bool(twitch),
             "channel": config.get("TWITCH_CHANNEL"),
@@ -108,7 +109,7 @@ def api_twitch_poll():
         _device_login.clear()
         if not config.get("TWITCH_CHANNEL"):
             config.save({"TWITCH_CHANNEL": login})
-        bot_process.start_if_ready()
+        bot_process.restart()
     return jsonify({"login": login})
 
 
@@ -117,13 +118,23 @@ def api_twitch_channel():
     channel = str(body().get("channel") or "").strip().lstrip("@#").lower()
     if not re.fullmatch(r"[a-z0-9_]{2,25}", channel):
         raise UserError("Écris le nom de la chaîne tel qu'il apparaît dans son adresse : twitch.tv/nom")
+    if twitch_api.is_configured():
+        try:
+            twitch_api.channel_category(channel)
+        except twitch_api.TwitchError as e:
+            # Twitch en panne ou compte expiré : ce n'est pas la faute du nom.
+            if getattr(e, "fix", "") == "chaine":
+                raise
     config.save({"TWITCH_CHANNEL": channel})
+    bot_process.restart_if_wanted()
     return jsonify({"channel": channel})
 
 
 @bp.post("/api/twitch/disconnect")
 def api_twitch_disconnect():
     body()
+    bot_process.stop_if_ours()
+    live_state.bot_stopped()  # une ancienne erreur de compte n'a plus lieu d'être
     twitch_api.logout()
     config.save({"TWITCH_TOKEN": ""})
     return jsonify({"ok": True})
