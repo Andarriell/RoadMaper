@@ -228,6 +228,8 @@ input.inline:hover, input.inline:focus { border-color: var(--line-strong); color
 .game { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 24px; padding: 22px 0; border-top: 1px solid var(--line); }
 .game .cover { width: 96px; }
 .game-cover { align-self: start; }
+.game-name { color: inherit; text-decoration: none; }
+.game-name:hover { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 4px; }
 .runs > li { display: grid; grid-template-columns: minmax(120px, 1.1fr) minmax(120px, 2fr) minmax(150px, 1.2fr) 272px; align-items: center; gap: 8px 24px; padding: 8px 12px; margin: 0 -12px; border-radius: var(--radius); }
 .runs > li.live { background: var(--panel); }
 .run-name { color: var(--text); font-weight: 600; text-decoration: none; }

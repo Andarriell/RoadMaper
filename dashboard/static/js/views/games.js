@@ -37,15 +37,18 @@ function render() {
   }
   const byGame = Map.groupBy ? Map.groupBy(list, r => r.game) : group(list);
   const liveFirst = runs => runs.some(r => r.live) ? 0 : 1;
-  return [...byGame.entries()].sort((a, b) => liveFirst(a[1]) - liveFirst(b[1]) || a[0].localeCompare(b[0], 'fr')).map(([game, runs]) =>
-    h('section', { class: 'game' },
-      // Même destination que « Voir la fiche » : hors du parcours au clavier.
-      h('a', { class: 'game-cover', href: sheetLink(runs.find(r => r.live) || runs[0]), tabIndex: -1, 'aria-hidden': 'true' },
+  return [...byGame.entries()].sort((a, b) => liveFirst(a[1]) - liveFirst(b[1]) || a[0].localeCompare(b[0], 'fr')).map(([game, runs]) => {
+    // Le jeu ouvre son run en direct, sinon le premier de la liste.
+    const href = sheetLink(runs.find(r => r.live) || runs[0]);
+    return h('section', { class: 'game' },
+      // Même destination que le nom du jeu : hors du parcours au clavier.
+      h('a', { class: 'game-cover', href, tabIndex: -1, 'aria-hidden': 'true' },
         cover(runs.find(r => r.cover) || {}) || h('div', { class: 'cover blank' }, game[0])),
       h('div', { class: 'game-body' },
-        h('div', { class: 'section-head' }, h('h2', {}, game),
+        h('div', { class: 'section-head' }, h('h2', {}, h('a', { class: 'game-name', href }, game)),
           h('a', { class: 'btn small quiet', href: `#ajouter/${encodeURIComponent(game)}` }, 'Nouveau run')),
-        h('ul', { class: 'runs' }, runs.map(runRow)))));
+        h('ul', { class: 'runs' }, runs.map(runRow))));
+  });
 }
 
 const sheetLink = r => r.live ? '#direct' : `#direct/${r.file}`;
