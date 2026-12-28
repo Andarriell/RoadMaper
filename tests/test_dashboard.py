@@ -12,6 +12,7 @@ import config
 from dashboard import app as dashboard_app
 from dashboard import auth, bot_process
 from modules import game_manager, live_state, paths, private_store, twitch_api
+from modules.run_model import request_nightmare
 
 MOT_DE_PASSE = "été-1234"
 
@@ -140,6 +141,34 @@ def test_impossible_de_sortir_du_dossier_des_jeux(client, nom):
                                     {"game": "X", "run_type": "libre", "copy_from": ["a"]}])
 def test_creation_invalide_repond_sans_planter(client, charge):
     assert client.post("/api/games", json=charge).status_code < 500
+
+
+def test_nightmare_de_la_demande_a_la_fin_du_run(client, creer):
+    f = creer()
+    live_state.set_current(f)
+    en_attente = lambda: client.get("/api/state").json["live"]["nightmare"]
+    badge = lambda: client.get("/api/overlay").json["run"]["nightmare"]
+    repondre = lambda value: client.post(f"/api/game/{f}/update", json={"field": "nightmare", "value": value})
+
+    def demander(qui):
+        with game_manager.edit_game(f, played=False) as data:
+            return request_nightmare(data, qui)
+
+    assert en_attente() is None and badge() is False
+    assert demander("alice") is True
+    assert en_attente() == "alice" and badge() is False  # rien à l'écran avant l'accord du streamer
+    repondre(False)
+    assert en_attente() is None and badge() is False
+    assert demander("bob") is True  # un refus n'empêche pas de redemander
+    repondre(True)
+    assert en_attente() is None and badge() is True
+    assert demander("carl") is False
+
+    # Un autre run du même jeu ne reprend pas le mode, et finir le run le coupe.
+    copie = client.post("/api/games", json={"game": "Resident Evil 7", "run_type": "defi", "copy_from": f}).json["file"]
+    assert game_manager.load_game(copie)["nightmare"]["active"] is False
+    assert client.post(f"/api/game/{f}/finish", json={}).status_code == 200
+    assert badge() is False
 
 
 # ── Réglages ─────────────────────────────────────────────────────────────────

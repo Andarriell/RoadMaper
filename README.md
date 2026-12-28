@@ -85,6 +85,14 @@ Chacune se désactive dans **Paramètres**, et celles des viewers ont un délai 
 | `!chrono` | Le temps du speedrun et le record |
 | `!carriere`, `!legacy`, `!roadmap` | Stats de la chaîne, runs terminés, jeux prévus |
 | `!norage` | Ajoute du temps au timer |
+| `!nightmare` ou `!nm` | Demande la difficulté la plus dure |
+
+`!nightmare` ne change rien tout seul : la demande s'affiche dans le dashboard, tu
+changes la difficulté dans le jeu, puis tu cliques sur **C'est fait**. Un badge
+reste alors dans l'overlay jusqu'à la fin du run.
+
+Un autre bot, comme WizeBot, peut réagir aux mêmes commandes avec un son ou un
+message. Donne-leur alors le même délai et les mêmes droits des deux côtés.
 
 | Streamer et modérateurs | Effet |
 |---|---|

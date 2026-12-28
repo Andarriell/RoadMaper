@@ -102,6 +102,29 @@ def test_norage_est_plafonne(chat):
     assert chat.bot.timer.remaining_seconds == 0
 
 
+def test_nightmare_demande_puis_silence(chat, creer):
+    f = creer()
+    live_state.set_current(f)
+    assert chat.dit("!nm", author="alice") == ["😈 @alice demande le mode Nightmare !"]
+    assert chat.dit("!nightmare", author="bob") == []
+    data = game_manager.load_game(f)
+    assert data["nightmare"] == {"active": False, "by": "alice"}
+    # Un viewer peut écrire hors live : ça ne doit pas compter comme une session.
+    assert data["run"]["days"] == []
+
+
+def test_nightmare_sans_run(chat, creer):
+    assert "Aucun run en cours" in chat.dit("!nm")[0]
+    assert chat.dit("!nm") == []  # l'erreur ne se répète pas en boucle
+
+
+def test_nightmare_run_termine(chat, creer):
+    live_state.set_current(creer())
+    chat.dit("!finishrun", mod=True)
+    assert "terminé" in chat.dit("!nm")[0]
+    assert chat.dit("!nightmare") == []
+
+
 def test_run_suit_le_dashboard_sans_redemarrage(chat, creer):
     a, b = creer(), creer(game="Bloodborne")
     live_state.set_current(a)

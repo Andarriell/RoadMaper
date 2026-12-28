@@ -34,6 +34,7 @@ function draw() {
   const c = run.chrono;
   root.replaceChildren(...[
     on.title && h('div', { class: 'title' }, h('strong', {}, run.game), h('span', {}, run.name)),
+    on.nightmare && run.nightmare && h('p', { class: 'nightmare' }, 'Nightmare'),
     (on.route || on.step) && hasSteps && h('div', { class: 'path' },
       on.step && h('p', { class: `step ${step?.type || 'ending'}` }, step ? step.name : 'Terminé'),
       on.route && (o.layout === 'colonne' ? splits(run) : route(run.steps, run.current_step))),

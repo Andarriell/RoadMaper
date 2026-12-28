@@ -23,7 +23,7 @@ from modules import career_manager as career
 from modules import chrono, game_manager, live_state, run_formatter, run_service, twitch_api
 from modules.death_counter import DeathCounter
 from modules.errors import UserError
-from modules.run_model import clamp, new_attempt
+from modules.run_model import clamp, new_attempt, request_nightmare
 from modules.settings_manager import COMMANDS, load_settings
 from modules.timer_manager import TimerManager
 
@@ -223,6 +223,21 @@ class StreamBot(commands.Bot):
             await ctx.send(f"⏳ @{ctx.author.name} a prolongé le timer ! Temps restant : {left} min")
         else:
             await ctx.send(f"⏳ @{ctx.author.name} Le timer est déjà au maximum ({left} min).")
+
+    @commands.command(name="nightmare", aliases=["nm"])
+    async def nightmare_cmd(self, ctx: commands.Context):
+        """Transmet la demande au dashboard. Muet si le mode est déjà actif ou
+        demandé : la commande peut être répétée sans remplir le chat."""
+        try:
+            filename, _ = self.current()
+            with game_manager.edit_game(filename, played=False) as data:
+                new = request_nightmare(data, ctx.author.name)
+        except UserError:
+            # Pas de run, ou run terminé : l'expliquer une fois suffit.
+            self._check_cooldown("refus nightmare", REFUSAL_COOLDOWN)
+            raise
+        if new:
+            await ctx.send(f"😈 @{ctx.author.name} demande le mode Nightmare !")
 
     # ─── Commandes des modérateurs ───────────────────────────────────────────
 

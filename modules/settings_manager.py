@@ -77,6 +77,8 @@ COMMANDS = {
     # Ni délai ni plafond par défaut : un autre bot (WizeBot…) peut réagir à la même
     # commande, et un !norage ignoré ici laisserait son effet partir sans le timer.
     "norage": ("Ajoute du temps au timer", False, 0),
+    # Sans délai pour la même raison ; le bot ne répond qu'à une nouvelle demande.
+    "nightmare": ("Demande la difficulté la plus dure (ou !nm)", False, 0),
     "death": ("Compte une mort", True, 0),
     "deathreset": ("Remet les morts du run à zéro", True, 0),
     "timerreset": ("Remet le timer à zéro", True, 0),
@@ -92,6 +94,7 @@ OVERLAY_PARTS = {
     "route": "Parcours",
     "step": "Étape en cours",
     "chrono": "Chrono",
+    "nightmare": "Badge Nightmare",
     "deaths": "Morts",
     "counters": "Compteurs",
     "attempts": "Essais",

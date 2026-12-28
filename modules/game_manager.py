@@ -50,16 +50,17 @@ def save_game(filename: str, data: dict):
 
 
 @contextmanager
-def edit_game(filename: str):
+def edit_game(filename: str, played: bool = True):
     """Modifie un run sous verrou. Rien n'est écrit si le bloc lève une erreur.
-    Note au passage le jour de jeu, qui sert à compter les sessions."""
+    Note au passage le jour de jeu, qui sert à compter les sessions ; played=False
+    pour ce qu'un viewer peut déclencher, même hors live."""
     with game_lock(filename):
         data = load_game(filename)
         if data is None:
             raise UserError("Run introuvable.", 404)
         yield data
         today = date.today().strftime(DATE_FORMAT)
-        if data["run"]["status"] == "en_cours" and today not in data["run"]["days"]:
+        if played and data["run"]["status"] == "en_cours" and today not in data["run"]["days"]:
             data["run"]["days"].append(today)
         save_game(filename, data)
 

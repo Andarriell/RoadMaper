@@ -16,6 +16,7 @@ strong, b, .step { font-synthesis-weight: none; }
 .title { max-width: 16rem; }
 .title strong { display: block; font: 600 1.6rem/1.05 var(--font-title); }
 .title span { opacity: 0.85; }
+.nightmare { justify-self: start; padding: 0.3rem 0.9rem; border-radius: var(--radius); background: var(--danger); color: var(--on-danger); font: 600 1.3rem/1.2 var(--font-title); }
 .path { flex: 1; min-width: 0; }
 .step { font: 600 1.4rem/1.1 var(--font-title); color: var(--accent); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .step.boss { color: var(--danger); }
@@ -32,7 +33,7 @@ strong, b, .step { font-synthesis-weight: none; }
 .chrono.finished b { color: var(--success); }
 .digit { display: inline-block; width: 1ch; }
 
-.colonne .title, .colonne .path, .colonne .chrono { grid-column: 1 / -1; max-width: none; }
+.colonne .title, .colonne .nightmare, .colonne .path, .colonne .chrono { grid-column: 1 / -1; max-width: none; }
 .colonne .chrono b { font-size: 3.4rem; }
 .splits { margin-top: 0.6rem; }
 .splits li { display: flex; align-items: center; gap: 0.7rem; padding: 0.32rem 0.4rem; margin: 0 -0.4rem; border-top: 1px solid color-mix(in srgb, var(--text) 18%, transparent); font-variant-numeric: tabular-nums; }

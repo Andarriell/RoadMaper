@@ -50,6 +50,9 @@ function drawChrome() {
     .map(([key, p]) => h('a', {
       href: `#${key}`, 'aria-current': (PAGES[page].parent || page) === key ? 'page' : null,
     }, p.label)));
+  // Au-dessus de chaque page : une demande du chat ne doit pas se rater parce
+  // qu'on était dans les réglages.
+  region(document.getElementById('demande'), state?.live.nightmare, () => state?.live.nightmare && nightmareRequest(state.live));
   const bot = state?.live.bot;
   region(document.getElementById('status'), [online, bot], () => {
     if (!online) return h('span', { class: 'bot off' }, 'Dashboard injoignable');
@@ -61,6 +64,18 @@ function drawChrome() {
       bot.can_stop && h('button', { class: 'btn small quiet', type: 'button', onclick: () => botAction('stop') }, 'Arrêter'),
     ];
   });
+}
+
+function nightmareRequest({ nightmare, current }) {
+  const answer = (value, done) => async () => {
+    await attempt(() => call(`/api/game/${current}/update`, 'POST', { field: 'nightmare', value }), done);
+    refresh();
+  };
+  return h('div', { class: 'notice' },
+    h('p', {}, h('strong', {}, `Nightmare demandé par ${nightmare}. `), 'Passe le jeu dans la difficulté la plus dure, puis confirme.'),
+    h('div', { class: 'row' },
+      h('button', { class: 'btn danger', type: 'button', onclick: answer(true, 'Nightmare activé') }, "C'est fait"),
+      h('button', { class: 'btn', type: 'button', onclick: answer(false, 'Demande ignorée') }, 'Ignorer')));
 }
 
 async function botAction(action) {

@@ -92,6 +92,7 @@ def normalize(data: dict) -> dict:
     data["current_step"] = clamp(step, 0, len(data["steps"])) if _is_int(step) else 0
     data["chrono"] = {**empty_chrono(), **(data.get("chrono") or {})}
     data["attempts"] = {"count": 0, "best_step": 0, **(data.get("attempts") or {})}
+    data["nightmare"] = {"active": False, "by": None, **(data.get("nightmare") or {})}
     if not data.get("cover"):
         appid = data.get("steam_appid")
         data["cover"] = f"https://cdn.cloudflare.steamstatic.com/steam/apps/{appid}/library_600x900.jpg" if appid else None
@@ -270,10 +271,40 @@ def update_field(data: dict, field: str, value):
                 raise UserError("Statut inconnu.")
             data["run"]["status"] = value
             return value
+        case ["nightmare"]:
+            # Refuser ou retirer efface la demande : le chat peut en refaire une.
+            data["nightmare"] = {"active": True, "by": data["nightmare"]["by"]} if value else {"active": False, "by": None}
+            return data["nightmare"]
         case ["cover"]:
             data["cover"] = clean_cover(value)
             return data["cover"]
     raise UserError("Ce champ n'est pas modifiable.")
+
+
+# ── Nightmare : la difficulté la plus dure, réclamée par le chat ─────────────
+# Le streamer change la difficulté lui-même dans le jeu : une demande attend
+# donc sa confirmation, puis le mode reste actif jusqu'à la fin du run.
+
+def request_nightmare(data: dict, who: str) -> bool:
+    """Enregistre la demande d'un viewer. Renvoie False si elle n'apporte rien :
+    mode déjà actif, ou demande précédente encore en attente."""
+    if data["run"]["status"] != "en_cours":
+        raise UserError("Ce run est terminé.")
+    if data["nightmare"]["active"] or data["nightmare"]["by"]:
+        return False
+    data["nightmare"]["by"] = who
+    return True
+
+
+def nightmare_request(data: dict | None) -> str | None:
+    """Auteur de la demande qui attend une réponse du streamer."""
+    if data is None or data["run"]["status"] != "en_cours" or data["nightmare"]["active"]:
+        return None
+    return data["nightmare"]["by"]
+
+
+def nightmare_on(data: dict) -> bool:
+    return data["nightmare"]["active"] and data["run"]["status"] == "en_cours"
 
 
 def new_attempt(data: dict):

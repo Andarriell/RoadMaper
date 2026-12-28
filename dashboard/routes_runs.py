@@ -7,7 +7,9 @@ from dashboard import bot_process
 from dashboard.web import body, deaths
 from modules import career_manager, chrono, game_manager, live_state, run_service, steam_manager
 from modules.errors import UserError
-from modules.run_model import add_collectible, new_attempt, new_run, progress, steam_checklist, update_field
+from modules.run_model import (
+    add_collectible, new_attempt, new_run, nightmare_request, progress, steam_checklist, update_field,
+)
 from modules.timer_manager import read_remaining
 
 bp = Blueprint("runs", __name__)
@@ -27,7 +29,12 @@ def api_state():
     current = live_state.current_file()
     return jsonify({
         "now": chrono.now_ms(),
-        "live": {"current": current, "unknown_category": live_state.unknown_category(), "bot": bot_process.status()},
+        "live": {
+            "current": current,
+            "unknown_category": live_state.unknown_category(),
+            "nightmare": nightmare_request(game_manager.load_game(current)),
+            "bot": bot_process.status(),
+        },
         "run": run_view(request.args.get("run") or current),
         "timer": read_remaining(),
         "career": career_manager.get_career(),

@@ -9,7 +9,7 @@ from flask import Blueprint, jsonify, render_template
 
 from dashboard.web import deaths
 from modules import chrono, game_manager, live_state
-from modules.run_model import progress
+from modules.run_model import nightmare_on, progress
 from modules.settings_manager import load_settings
 from modules.timer_manager import read_remaining
 
@@ -41,5 +41,6 @@ def state():
             "collectibles": data["collectibles"],
             "progress": progress(data),
             "deaths": deaths.get(filename),
+            "nightmare": nightmare_on(data),
         },
     })
