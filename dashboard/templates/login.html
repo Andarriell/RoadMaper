@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <title>{{ "Installation" if setup else "Connexion" }} | streamdash</title>
+  {% include "_head.html" %}
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}">
+</head>
+<body class="gate">
+  <main>
+    <div class="gate-route" id="route" aria-hidden="true"></div>
+    {% if setup %}
+    <h1>Bienvenue sur streamdash</h1>
+    <p>Choisis d'abord un mot de passe. Il protège ton dashboard et reste sur ce PC, dans le fichier <code>.env</code>.</p>
+    {% else %}
+    <h1>{{ settings.channel_name }}</h1>
+    <p>Entre le mot de passe du dashboard.</p>
+    {% endif %}
+    <form id="form" data-setup="{{ 'oui' if setup else '' }}">
+      <label for="password">Mot de passe</label>
+      <input id="password" name="password" type="password" required {% if setup %}minlength="8" autocomplete="new-password"{% else %}autocomplete="current-password"{% endif %} autofocus>
+      {% if setup %}<p class="hint">8 caractères minimum.</p>{% endif %}
+      <p class="error" id="error" role="alert"></p>
+      <button class="btn primary big" type="submit">{{ "Créer mon dashboard" if setup else "Se connecter" }}</button>
+    </form>
+    {% if not setup %}<p class="hint">Mot de passe oublié ? Il est écrit dans le fichier <code>.env</code>, à la ligne DASHBOARD_PASSWORD.</p>{% endif %}
+  </main>
+  <script type="module" src="{{ url_for('static', filename='js/login.js') }}"></script>
+</body>
+</html>

@@ -1,0 +1,44 @@
+@import url("route.css");
+
+/* Page transparente : seul le contenu apparaît par-dessus le jeu. */
+:root { --scale: 1; --opacity: 85%; --line-strong: color-mix(in srgb, var(--text) 45%, var(--bg)); }
+*, *::before, *::after { box-sizing: border-box; }
+html { font-size: calc(20px * var(--scale)); background: transparent; }
+body { margin: 0; height: 100vh; overflow: hidden; background: transparent; color: var(--text); font: 1rem/1.2 var(--font-body); }
+p, ol { margin: 0; padding: 0; list-style: none; }
+
+#overlay { position: absolute; background: color-mix(in srgb, var(--bg) var(--opacity), transparent); border-radius: var(--radius-lg); }
+#overlay:empty { display: none; }
+.bandeau { left: 1.2rem; right: 1.2rem; bottom: 1.2rem; display: flex; align-items: center; gap: 2rem; padding: 0.8rem 1.6rem; }
+.colonne { right: 1rem; top: 1rem; width: min(20rem, calc(100vw - 2rem)); display: grid; grid-template-columns: repeat(auto-fit, minmax(6rem, 1fr)); gap: 0.9rem; padding: 1.1rem; }
+
+strong, b, .step { font-synthesis-weight: none; }
+.title { max-width: 16rem; }
+.title strong { display: block; font: 600 1.6rem/1.05 var(--font-title); }
+.title span { opacity: 0.85; }
+.path { flex: 1; min-width: 0; }
+.step { font: 600 1.4rem/1.1 var(--font-title); color: var(--accent); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.step.boss { color: var(--danger); }
+.step.ending { color: var(--success); }
+.path .route { --node: 0.75rem; --track: 0.2rem; margin: 0 -0.5rem; }
+.path .route .stop { height: calc(var(--node) * 2.2); }
+
+.box { text-align: center; }
+.box b { display: block; font: 600 2.4rem/1 var(--font-title); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.box span { font-size: 0.85rem; }
+.box b span { font-size: inherit; }
+.deaths b { color: var(--danger); }
+.chrono.running b { color: var(--accent); }
+.chrono.finished b { color: var(--success); }
+.digit { display: inline-block; width: 1ch; }
+
+.colonne .title, .colonne .path, .colonne .chrono { grid-column: 1 / -1; max-width: none; }
+.colonne .chrono b { font-size: 3.4rem; }
+.splits { margin-top: 0.6rem; }
+.splits li { display: flex; align-items: center; gap: 0.7rem; padding: 0.32rem 0.4rem; margin: 0 -0.4rem; border-top: 1px solid color-mix(in srgb, var(--text) 18%, transparent); font-variant-numeric: tabular-nums; }
+.splits .mark { --node: 0.6rem; }
+.splits .name { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.splits .here { font-weight: 700; background: color-mix(in srgb, var(--accent) 18%, transparent); }
+.splits .done .name { opacity: 0.75; }
+.ahead { color: var(--success); }
+.behind { color: var(--danger); }

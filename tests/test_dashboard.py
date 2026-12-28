@@ -1,0 +1,246 @@
+"""Routes du dashboard : accès, création de runs, chrono, réglages, overlay."""
+
+import io
+import os
+import subprocess
+import sys
+
+import flask
+import pytest
+
+import config
+from dashboard import app as dashboard_app
+from dashboard import auth, bot_process
+from modules import game_manager, live_state, paths, private_store, twitch_api
+
+MOT_DE_PASSE = "été-1234"
+
+
+@pytest.fixture(autouse=True)
+def configuration(monkeypatch):
+    """Rend leurs valeurs aux variables que les routes modifient."""
+    for name in ("DASHBOARD_PASSWORD", "TWITCH_CHANNEL", "TWITCH_TOKEN", "STEAM_API_KEY", "STEAM_ID"):
+        monkeypatch.setenv(name, os.environ.get(name, ""))
+    auth._failures.update(count=0, until=0.0)
+
+
+@pytest.fixture
+def visiteur():
+    return dashboard_app.create_app().test_client()
+
+
+@pytest.fixture
+def client(visiteur):
+    assert visiteur.post("/connexion", json={"password": MOT_DE_PASSE}).status_code == 200
+    return visiteur
+
+
+# ── Accès ────────────────────────────────────────────────────────────────────
+
+def test_rien_nest_accessible_sans_connexion(visiteur):
+    """Parcourt toutes les routes : une nouvelle route oubliée ferait échouer ce test."""
+    ouvertes = {"/connexion", "/deconnexion", "/installation", "/static/<path:filename>"}
+    for rule in visiteur.application.url_map.iter_rules():
+        if rule.rule in ouvertes - {"/deconnexion"}:
+            continue
+        url = rule.rule.replace("<filename>", "x.json")
+        for method in rule.methods - {"HEAD", "OPTIONS"}:
+            r = visiteur.open(url, method=method, json={} if method != "GET" else None)
+            assert r.status_code == 401 or r.location == "/connexion", f"{method} {url} → {r.status_code}"
+
+
+def test_cinq_erreurs_bloquent_meme_le_bon_mot_de_passe(visiteur):
+    for _ in range(5):
+        assert visiteur.post("/connexion", json={"password": "faux"}).status_code == 403
+    assert visiteur.post("/connexion", json={"password": MOT_DE_PASSE}).status_code == 429
+
+
+def test_autre_site_refuse(client):
+    r = client.post("/api/settings", json={}, headers={"Origin": "https://pirate.example"})
+    assert r.status_code == 403
+    assert client.post("/api/settings", json={}, headers={"Origin": "http://localhost"}).status_code == 200
+    # Un formulaire HTML, seul envoi possible sans CORS, n'est pas du JSON.
+    assert client.post("/api/live", data={"file": "x"}).status_code == 400
+
+
+def test_premier_lancement(visiteur, monkeypatch):
+    monkeypatch.setenv("DASHBOARD_PASSWORD", "")
+    assert visiteur.get("/").location == "/installation"
+    assert visiteur.get("/api/state").location == "/installation"
+    assert visiteur.get("/installation", headers={"Host": "pirate.example"}).status_code == 403
+    assert visiteur.post("/installation", json={"password": "court"}).status_code == 400
+    assert visiteur.post("/installation", json={"password": "un-bon-secret"}).status_code == 200
+    assert visiteur.get("/api/state").status_code == 200
+    # Le choix du mot de passe ne peut pas être rejoué par quelqu'un d'autre.
+    assert visiteur.post("/installation", json={"password": "autre-secret"}).status_code == 403
+
+
+def test_changer_le_mot_de_passe_deconnecte_les_autres(client):
+    autre = dashboard_app.create_app().test_client()
+    autre.post("/connexion", json={"password": MOT_DE_PASSE})
+    assert client.post("/api/password", json={"current": "faux", "password": "nouveau-secret"}).status_code == 403
+    assert client.post("/api/password", json={"current": MOT_DE_PASSE, "password": "nouveau-secret"}).status_code == 200
+    assert client.get("/api/state").status_code == 200
+    assert autre.get("/api/state").status_code == 401
+
+
+def test_flask_ne_charge_pas_le_env_du_dossier_courant(monkeypatch):
+    """Sinon une instance de démonstration récupère les vrais identifiants."""
+    options = {}
+    monkeypatch.setattr(flask.Flask, "run", lambda self, **kw: options.update(kw))
+    dashboard_app.run()
+    assert options["load_dotenv"] is False
+    assert options["host"] == "127.0.0.1"
+    assert options["debug"] is False
+
+
+# ── Runs ─────────────────────────────────────────────────────────────────────
+
+def test_creer_un_speedrun_et_le_chronometrer(client):
+    r = client.post("/api/games", json={
+        "game": "Hollow Knight", "run_type": "speedrun", "name": "Any %", "live": True,
+        "steps": [{"name": "Faux Chevalier", "type": "boss"}, {"name": "Fin", "type": "ending"}],
+    })
+    assert r.status_code == 201
+    f = r.json["file"]
+    assert live_state.current_file() == f
+    for action in ("start", "split", "split"):
+        r = client.post(f"/api/game/{f}/chrono", json={"action": action})
+    data = r.json["run"]["data"]
+    assert data["chrono"]["state"] == "finished"
+    assert data["chrono"]["best"]["total"] == data["chrono"]["splits"][-1]
+
+
+def test_deuxieme_run_reprend_les_etapes(client, creer):
+    source = creer(run_type="histoire")
+    r = client.post("/api/games", json={"game": "Resident Evil 7", "run_type": "cent", "copy_from": source})
+    copie = game_manager.load_game(r.json["file"])
+    assert r.json["file"] != source
+    assert [s["name"] for s in copie["steps"]] == ["Manoir", "Jack Baker", "Fin"]
+    assert copie["current_step"] == 0
+
+
+def test_morts_et_suppression(client, creer):
+    f = creer()
+    client.post("/api/live", json={"file": f})
+    client.post(f"/api/game/{f}/death", json={"action": "increment"})
+    assert client.get("/api/state").json["run"]["deaths"] == 1
+    assert client.delete(f"/api/game/{f}").status_code == 200
+    assert client.get("/api/state").json["run"] is None
+
+
+@pytest.mark.parametrize("nom", ["../../.env", "..%2f..%2f.env", "private.json", "C:x.json"])
+def test_impossible_de_sortir_du_dossier_des_jeux(client, nom):
+    for r in (client.post(f"/api/game/{nom}/update", json={"field": "run.name", "value": "x"}), client.delete(f"/api/game/{nom}")):
+        assert r.status_code in (400, 404, 405)
+
+
+@pytest.mark.parametrize("charge", [{}, {"game": "", "run_type": "libre"}, {"game": "X", "run_type": "inconnu"},
+                                    {"game": ["X"], "run_type": "libre"}, {"game": "X", "run_type": "libre", "steps": "abc"},
+                                    {"game": "X", "run_type": "libre", "copy_from": ["a"]}])
+def test_creation_invalide_repond_sans_planter(client, charge):
+    assert client.post("/api/games", json=charge).status_code < 500
+
+
+# ── Réglages ─────────────────────────────────────────────────────────────────
+
+def test_theme_enregistre_puis_applique_dans_la_page(client):
+    theme = client.post("/api/settings", json={"theme": {"preset": "perso", "colors": {"accent": "#123456"}}}).json["theme"]
+    assert theme["colors"]["accent"] == "#123456"
+    assert "#123456" in client.get("/").text
+
+
+@pytest.mark.parametrize("couleur", ["red;}</style><script>", "#12", 5, None])
+def test_couleur_invalide_ne_passe_pas_dans_le_css(client, couleur):
+    client.post("/api/settings", json={"theme": {"preset": "perso", "colors": {"accent": couleur}}})
+    page = client.get("/").text
+    assert page.count("</style>") == 1
+
+
+def test_logo(client):
+    png = b"\x89PNG\r\n\x1a\n" + b"\0" * 20
+    envoyer = lambda contenu, nom: client.post("/api/settings/logo", data={"logo": (io.BytesIO(contenu), nom)})
+    assert envoyer(png, "../../x.png").json == {"logo": "logo.png"}
+    assert client.get("/logo").data == png
+    assert envoyer(b"<svg onload=alert(1)>", "image.png").status_code == 400
+    assert envoyer(png + b"\0" * (2 * 1024 * 1024), "gros.png").status_code == 400
+    client.delete("/api/settings/logo")
+    assert client.get("/logo").status_code == 404
+
+
+def test_ordre_des_listes_conserve(client):
+    """Flask trie les clés JSON par défaut, ce qui mélangeait thèmes et commandes."""
+    page = client.get("/").text
+    assert page.index('"histoire"') < page.index('"cent"') < page.index('"speedrun"') < page.index('"defi"')
+
+
+def test_les_comptes_ne_renvoient_aucun_secret(client, monkeypatch):
+    monkeypatch.setenv("STEAM_API_KEY", "A" * 32)
+    monkeypatch.setenv("TWITCH_TOKEN", "oauth:secret-du-env")
+    private_store.set_twitch({"client_id": "abc", "login": "bot", "access_token": "secret-acces", "refresh_token": "secret-renouv", "expires_at": 0})
+    for url in ("/", "/api/accounts", "/api/state"):
+        texte = client.get(url).text
+        assert "secret-" not in texte and "A" * 32 not in texte
+
+
+def test_connexion_twitch_par_code(client, monkeypatch):
+    etapes = iter([None, "monbot"])
+    monkeypatch.setattr(twitch_api, "start_device_login", lambda app_id: {
+        "device_code": "confidentiel", "user_code": "ABCD", "verification_uri": "https://www.twitch.tv/activate", "expires_in": 1800, "interval": 5})
+    monkeypatch.setattr(twitch_api, "finish_device_login", lambda app_id, code: next(etapes))
+    config.save({"TWITCH_CHANNEL": ""})
+    r = client.post("/api/twitch/connect", json={"client_id": "x" * 30})
+    assert r.json["user_code"] == "ABCD" and "confidentiel" not in r.text
+    assert client.post("/api/twitch/poll", json={}).json == {"login": None}
+    assert client.post("/api/twitch/poll", json={}).json == {"login": "monbot"}
+    assert config.get("TWITCH_CHANNEL") == "monbot"
+
+
+# ── Overlay ──────────────────────────────────────────────────────────────────
+
+def test_la_cle_overlay_nouvre_que_loverlay(visiteur, creer):
+    live_state.set_current(creer())
+    cle = private_store.overlay_key()
+    assert visiteur.get(f"/overlay?key={cle}").status_code == 200
+    assert visiteur.get(f"/api/overlay?key={cle}").json["run"]["game"] == "Resident Evil 7"
+    assert visiteur.get("/api/overlay?key=faux").status_code == 401
+    assert visiteur.get(f"/api/state?key={cle}").status_code == 401
+    assert visiteur.post(f"/api/settings?key={cle}", json={}).status_code == 401
+    private_store.renew_overlay_key()
+    assert visiteur.get(f"/api/overlay?key={cle}").status_code == 401
+
+
+# ── Bot lancé par le dashboard ───────────────────────────────────────────────
+
+def test_le_bot_ne_survit_pas_au_dashboard(tmp_path):
+    """Fenêtre fermée d'un coup : aucun nettoyage ne s'exécute côté dashboard, et
+    un bot orphelin continuerait à répondre dans le chat."""
+    faux_bot = tmp_path / "faux_bot.py"
+    faux_bot.write_text(
+        "import sys, threading, time\n"
+        f"sys.path.insert(0, {paths.BASE_DIR!r})\n"
+        "import bot\n"
+        "threading.Thread(target=bot.stop_with_dashboard, daemon=True).start()\n"
+        "print('pret', flush=True)\n"
+        "time.sleep(60)\n", encoding="utf-8")
+    process = subprocess.Popen([sys.executable, str(faux_bot)], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+    try:
+        assert process.stdout.readline().strip() == b"pret"
+        assert process.poll() is None
+        process.stdin.close()  # ce que fait le système quand le dashboard meurt
+        assert process.wait(timeout=10) == 0
+    finally:
+        process.kill()
+        process.stdout.close()
+
+
+def test_le_dashboard_demande_au_bot_de_le_suivre(monkeypatch):
+    lance = {}
+    monkeypatch.setenv("TWITCH_TOKEN", "oauth:faux")
+    monkeypatch.setattr(bot_process, "_process", None)
+    monkeypatch.setattr(bot_process.subprocess, "Popen", lambda args, **kw: lance.update(args=args, **kw))
+    bot_process.start()
+    assert bot_process.FOLLOW_PARENT in lance["args"]
+    assert lance["stdin"] is subprocess.PIPE
+    with open(os.path.join(paths.BASE_DIR, "bot.py"), encoding="utf-8") as f:
+        assert bot_process.FOLLOW_PARENT in f.read()
