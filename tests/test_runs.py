@@ -278,6 +278,8 @@ def test_parcours_verrouille_pendant_le_chrono():
     jouer(data, ("start", 0))
     with pytest.raises(UserError):
         update_field(data, "steps", data["steps"])
+    update_field(data, "modules.chrono", False)
+    update_field(data, "steps", data["steps"])
 
 
 # ── Fin de run ───────────────────────────────────────────────────────────────

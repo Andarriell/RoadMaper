@@ -56,6 +56,8 @@ export function toast(message, kind = '') {
   const box = document.getElementById('toasts');
   const el = h('div', { class: `toast ${kind}` }, message);
   box.append(el);
+  // Repasse devant une fenêtre ouverte entre-temps : son voile cacherait le message.
+  if (box.showPopover) { box.hidePopover(); box.showPopover(); }
   while (box.children.length > 3) box.firstChild.remove();
   setTimeout(() => el.remove(), kind === 'error' ? 6000 : 2400);
 }

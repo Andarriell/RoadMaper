@@ -254,12 +254,12 @@ def update_field(data: dict, field: str, value):
     parts = field.split(".") if isinstance(field, str) else []
     match parts:
         case ["current_step"]:
-            if data["modules"]["chrono"] and data["chrono"]["state"] in ("running", "paused"):
+            if _chrono_on(data):
                 raise UserError("Le chrono tourne : c'est lui qui fait avancer les étapes.")
             data["current_step"] = clamp(_int(value), 0, len(data["steps"]))
             return data["current_step"]
         case ["steps"]:
-            if data["chrono"]["state"] in ("running", "paused"):
+            if _chrono_on(data):
                 raise UserError("Remets le chrono à zéro avant de modifier les étapes.")
             _replace_steps(data, clean_steps(value, known=[s["id"] for s in data["steps"]]))
             return data["steps"]
@@ -385,6 +385,12 @@ def progress(data: dict) -> dict:
 
 def clamp(value: int, low: int, high: int) -> int:
     return max(low, min(value, high))
+
+
+def _chrono_on(data: dict) -> bool:
+    """Un chrono désactivé en pleine course ne compte pas : plus aucun bouton ne
+    permettrait de l'arrêter."""
+    return data["modules"]["chrono"] and data["chrono"]["state"] in ("running", "paused")
 
 
 def _is_int(value) -> bool:

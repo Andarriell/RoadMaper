@@ -60,20 +60,169 @@ python start.py            # dashboard, navigateur et bot
 ## Ajouter un jeu
 
 Dans **Jeux**, clique sur **Ajouter un jeu**, prends le nom proposé par Twitch et
-choisis le type de run. Les étapes s'écrivent une par ligne :
+choisis le type de run.
 
-```
-Manoir des Baker
-! Jack Baker
-Vieille maison | Trouver la lanterne
-> Fin
-```
-
-`!` marque un boss, `>` la fin, et `|` ajoute une description.
+Pour les étapes, choisis **Étape**, **Boss** ou **Fin**, écris le nom et appuie sur
+Entrée. Clique ensuite sur une étape pour la renommer, la décrire ou la supprimer,
+et glisse sa poignée pour la déplacer. Tu peux aussi coller toute une liste, une
+étape par ligne. Modifier le parcours en cours de run ne te fait pas perdre ta
+place.
 
 Pour un speedrun, la touche Espace valide une étape quand le dashboard est au
 premier plan. Il n'y a pas de raccourci qui marche depuis le jeu : garde le
 dashboard sur un second écran, ou laisse un modérateur taper `!split`.
+
+### Exemples de fiches
+
+Voici de vraies fiches, à reprendre si tu fais le même jeu. Copie la liste et colle-la
+dans le champ des étapes : elles s'ajoutent toutes d'un coup. Clique ensuite sur les
+boss pour les marquer **Boss**, et sur la dernière étape pour la marquer **Fin**.
+Attention, les noms dévoilent l'histoire.
+
+<details>
+<summary><b>Resident Evil 7: Biohazard</b>, histoire, 19 étapes</summary>
+
+```text
+Maison d'invités
+Combat contre Mia
+Repas de famille
+Garage
+Maison principale
+Salle de dissection
+Vieille maison
+Combat contre Marguerite
+Retour maison principale
+Zone de test
+Combat final contre Jack
+Choix du sérum
+Bateau échoué
+Souvenirs de Mia
+Retour avec Ethan
+Mines de sel
+Retour maison d'invités
+Boss final
+Fin du jeu
+```
+
+**Boss** : Combat contre Mia ; Garage ; Salle de dissection ; Combat contre Marguerite ; Combat final contre Jack ; Boss final. **Fin** : Fin du jeu.
+
+</details>
+
+<details>
+<summary><b>Bloodborne</b>, 100 %, 18 étapes</summary>
+
+```text
+Central Yharnam
+Bête Clérical
+Père Gascoigne
+Quartier de la Cathédrale
+Vicaire Amelia
+Vieux Yharnam
+Bête Assoiffée de Sang
+Bois Interdits
+Ombre de Yharnam
+Byrgenwerth
+Rom, l'Araignée Vide
+Yahar'gul, le Village Caché
+L'Unique Ressuscité
+Cauchemar de Mensis
+Micolash, Hôte du Cauchemar
+Nourrice de Mergo
+Gehrman, le Premier Chasseur
+Fin du jeu
+```
+
+**Boss** : Bête Clérical ; Père Gascoigne ; Vicaire Amelia ; Bête Assoiffée de Sang ; Ombre de Yharnam ; Rom, l'Araignée Vide ; L'Unique Ressuscité ; Micolash, Hôte du Cauchemar ; Nourrice de Mergo ; Gehrman, le Premier Chasseur. **Fin** : Fin du jeu.
+
+**Compteurs** : `Boss 22`.
+
+</details>
+
+<details>
+<summary><b>Darksiders Warmastered Edition</b>, 100 %, 17 étapes</summary>
+
+```text
+Ville en ruines
+Straga (1er combat)
+Cathédrale du Crépuscule
+Tiamat
+Les Tréfonds
+Le Ravageur
+Les Terres de Cendres
+Le Stygien
+La Nef de Fer
+Silitha
+Le Trône Noir
+Straga (revanche)
+Jardin d'Éden
+Éden ravagé
+Uriel
+Le Destructeur
+Fin du jeu
+```
+
+**Boss** : Straga (1er combat) ; Tiamat ; Le Ravageur ; Le Stygien ; Silitha ; Straga (revanche) ; Uriel ; Le Destructeur. **Fin** : Fin du jeu.
+
+**Compteurs** : `Artefacts 27`, `Fragments de vie 16`, `Fragments de courroux 20`.
+
+</details>
+
+<details>
+<summary><b>BioShock Infinite</b>, libre, 15 étapes</summary>
+
+```text
+Welcome Center
+Monument Island
+Soldier's Field
+Battleship Bay
+Hall of Heroes
+Emporia
+Downtown Emporia
+Comstock House
+Finkton Docks
+Shantytown
+The Factory
+Fraternal Order of the Raven
+Hand of the Prophet
+Return to Rapture
+Fin du jeu
+```
+
+**Boss** : Hall of Heroes ; Hand of the Prophet. **Fin** : Fin du jeu.
+
+</details>
+
+<details>
+<summary><b>Dragon Quest III HD-2D Remake</b>, 100 %, 20 étapes</summary>
+
+```text
+Départ d'Aliahan
+Sanctuaire de la Promesse
+Romaria — Roi d'un jour
+Norvik — La malédiction du sommeil
+Boss : Robbin' 'Ood
+Boss : Déchireur du Néant
+Boss : Robbin' 'Ood (revanche)
+Obtenir le bateau
+Boss : Orochi
+Boss : Chiromancien
+Boss : Les Feux Mourants
+Boss : Troll de Manoza
+Boss : Garboyle
+Éveil de l'Éternel-Oiseau
+Boss final : Baramos
+Alefgard
+Libérer Rubiss
+L'Arc-en-Ciel
+Fin de l'histoire principale
+Post-game — 100%
+```
+
+**Boss** : les étapes dont le nom commence par « Boss », et Fin de l'histoire principale.
+
+</details>
+
+Un compteur s'écrit avec son nom puis son total, un par ligne.
 
 ## Mettre l'overlay dans OBS
 
@@ -81,8 +230,7 @@ La page **Overlay OBS** montre un aperçu, donne le lien à coller dans une sour
 Navigateur et les dimensions à saisir. Ce lien permet seulement de lire
 l'overlay ; s'il a été vu en stream, crée-en un nouveau au même endroit.
 
-Les fichiers `death_count.txt` et `timer.txt` restent utilisables comme sources
-texte.
+Le fichier `death_count.txt` reste utilisable comme source texte.
 
 ## Commandes du chat
 
@@ -97,15 +245,6 @@ Chacune se désactive dans **Paramètres**, et celles des viewers ont un délai 
 | `!succes` | Les succès Steam |
 | `!chrono` | Le temps du speedrun et le record |
 | `!carriere`, `!legacy`, `!roadmap` | Stats de la chaîne, runs terminés, jeux prévus |
-| `!norage` | Ajoute du temps au timer |
-| `!nightmare` ou `!nm` | Demande la difficulté la plus dure |
-
-`!nightmare` ne change rien tout seul : la demande s'affiche dans le dashboard, tu
-changes la difficulté dans le jeu, puis tu cliques sur **C'est fait**. Un badge
-reste alors dans l'overlay jusqu'à la fin du run.
-
-Un autre bot, comme WizeBot, peut réagir aux mêmes commandes avec un son ou un
-message. Donne-leur alors le même délai et les mêmes droits des deux côtés.
 
 | Streamer et modérateurs | Effet |
 |---|---|
@@ -113,8 +252,23 @@ message. Donne-leur alors le même délai et les mêmes droits des deux côtés.
 | `!next` | Passe à l'étape suivante |
 | `!split`, `!essai` | Valide une étape du speedrun, commence un nouvel essai |
 | `!add boss` | Ajoute 1 à un compteur |
-| `!timerreset` | Remet le timer à zéro |
 | `!finishrun` | Enregistre le run comme terminé |
+
+### Avec WizeBot
+
+RoadMaper ne joue pas de son. Si tu utilises aussi WizeBot, les deux bots peuvent
+réagir à la même commande : RoadMaper fait l'action, WizeBot joue le son ou envoie
+son message. Par exemple, pour un son à chaque mort :
+
+1. Dans WizeBot, crée une commande personnalisée `!death` avec ton son.
+2. Donne-lui les mêmes droits que dans RoadMaper : streamer et modérateurs.
+3. Ne lui mets pas de délai : RoadMaper n'en a pas pour les modérateurs.
+
+Pour une commande ouverte aux viewers, mets le même délai des deux côtés (celui de
+RoadMaper est dans **Paramètres**) : sinon, l'un réagit sans l'autre.
+
+Les commandes que tu crées seulement dans WizeBot ne gênent pas RoadMaper : il
+ignore celles qu'il ne connaît pas.
 
 ## Tes données
 
@@ -124,7 +278,8 @@ publié. Il contient aussi l'accès à ton compte Twitch, et `.env` tes mots de
 passe : ne les partage pas et ne les montre pas en stream.
 
 Pour donner le bot à quelqu'un, envoie le lien de cette page, jamais ton dossier.
-Le projet ne contient aucune fiche : chaque personne part d'une bibliothèque vide.
+Le projet ne contient aucune fiche, seulement les [exemples](#exemples-de-fiches) de
+cette page : chaque personne part d'une bibliothèque vide.
 
 **Remettre la fiche à zéro**, sur la page En direct, efface la progression et les
 morts d'un run mais garde tes étapes et tes compteurs. **Supprimer** l'enlève pour

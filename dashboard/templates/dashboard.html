@@ -14,7 +14,7 @@
   </header>
   <div class="request" id="demande" role="status"></div>
   <main id="contenu" tabindex="-1"></main>
-  <div class="toasts" id="toasts" role="status" aria-live="polite"></div>
+  <div class="toasts" id="toasts" popover="manual" role="status" aria-live="polite"></div>
   <script type="application/json" id="boot">{{ boot|tojson }}</script>
   <script type="module" src="{{ url_for('static', filename='js/main.js') }}"></script>
 </body>

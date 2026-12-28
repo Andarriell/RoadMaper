@@ -1,7 +1,8 @@
 import { field, h, region, toast, toggle } from '../dom.js';
 import { attempt, call } from '../api.js';
 import { catalog } from '../store.js';
-import { cover, STEPS_HINT, textToSteps } from './live.js';
+import { stepEditor } from '../step_editor.js';
+import { cover } from './live.js';
 
 let zones = null;
 let draft = null;
@@ -11,7 +12,7 @@ let results = { state: 'idle', items: [] };
 let timer = 0;
 
 export async function enter(main, wanted) {
-  draft = { game: null, type: null, name: '', modules: null, steps: '', counters: '', copy: '', live: true };
+  draft = { game: null, type: null, name: '', modules: null, steps: stepEditor(), counters: '', copy: '', live: true };
   results = { state: 'idle', items: [] };
   zones = Object.fromEntries(['game', 'type', 'details'].map(k => [k, h('section', {})]));
   main.append(h('div', { class: 'narrow' },
@@ -131,7 +132,6 @@ function detailStep() {
   const name = h('input', { type: 'text', maxLength: 60, value: draft.name, placeholder: draft.type === 'speedrun' ? 'Any %, 100 %…' : type.label, oninput: e => { draft.name = e.target.value; } });
   const sources = owned.filter(r => r.game === draft.game.name && r.steps.length);
   const has = m => draft.modules.has(m);
-  const steps = h('textarea', { rows: 7, value: draft.steps, placeholder: 'Manoir des Baker\n! Jack Baker\nVieille maison\n> Fin', oninput: e => { draft.steps = e.target.value; } });
   const counters = h('textarea', { rows: 3, value: draft.counters, placeholder: 'Boss 22\nArtefacts 27', oninput: e => { draft.counters = e.target.value; } });
   return h('form', { onsubmit: create },
     field('Nom de ce run', name, 'Facultatif. Utile si tu fais plusieurs runs du même type.'),
@@ -143,8 +143,10 @@ function detailStep() {
       }))),
     has('steps') && sources.length > 0 && field('Étapes', h('select', { onchange: e => { draft.copy = e.target.value; region(zones.details, null, detailStep, true); } },
       sources.map(r => h('option', { value: r.file, selected: draft.copy === r.file }, `Reprendre celles de « ${r.run.name} » (${r.steps.length})`)),
-      h('option', { value: '', selected: !draft.copy }, 'En écrire de nouvelles'))),
-    has('steps') && !draft.copy && field(sources.length ? 'Nouvelles étapes' : 'Étapes', steps, `${STEPS_HINT} Tu pourras aussi le faire plus tard.`),
+      h('option', { value: '', selected: !draft.copy }, 'En créer de nouvelles'))),
+    has('steps') && !draft.copy && h('div', { class: 'field' },
+      h('p', { class: 'label' }, sources.length ? 'Nouvelles étapes' : 'Étapes'),
+      h('p', { class: 'hint' }, 'Tu peux aussi les ajouter plus tard.'), draft.steps.el),
     has('collectibles') && !draft.copy && field('Compteurs', counters, 'Un par ligne, avec le total à atteindre.'),
     has('checklist') && !draft.game.appid && h('p', { class: 'hint' }, 'Pour récupérer les succès, choisis le jeu dans ta bibliothèque Steam plutôt que par son nom.'),
     toggle('Passer ce run en direct tout de suite', draft.live, v => { draft.live = v; }),
@@ -167,7 +169,7 @@ async function create(event) {
     game: draft.game.name, cover: draft.game.cover || null, steam_appid: draft.game.appid || null,
     run_type: draft.type, name: draft.name, modules: [...draft.modules],
     copy_from: draft.modules.has('steps') && draft.copy ? draft.copy : null,
-    steps: draft.modules.has('steps') ? textToSteps(draft.steps) : [],
+    steps: draft.modules.has('steps') ? draft.steps.value() : [],
     collectibles: draft.modules.has('collectibles') ? parseCounters(draft.counters) : [],
     live: draft.live,
   }));

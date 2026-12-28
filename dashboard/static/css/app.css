@@ -144,7 +144,7 @@ input[type=number] { font-variant-numeric: tabular-nums; }
 .notice { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; padding: 14px 18px; margin-bottom: 20px; border-left: 5px solid var(--accent); background: var(--panel); }
 .empty { max-width: 640px; padding: 40px 0; display: grid; gap: 18px; }
 
-.toasts { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); display: grid; gap: 8px; justify-items: center; z-index: 20; width: max-content; max-width: calc(100vw - 32px); }
+.toasts { position: fixed; inset: auto auto 24px 50%; margin: 0; padding: 0; border: 0; overflow: visible; background: none; transform: translateX(-50%); display: grid; gap: 8px; justify-items: center; z-index: 20; width: max-content; max-width: calc(100vw - 32px); }
 .toast { padding: 10px 20px; background: var(--text); color: var(--bg); border-radius: var(--radius); font-weight: 600; }
 .toast.error { background: var(--danger); color: var(--on-danger); }
 
@@ -207,6 +207,27 @@ input[type=number] { font-variant-numeric: tabular-nums; }
 .split { min-width: 72px; text-align: right; }
 .ahead { color: var(--success); }
 .behind { color: var(--danger); }
+
+/* Éditeur du parcours */
+.steps.edit { max-height: min(44vh, 420px); border-top: 1px solid var(--line); }
+.steps.edit li { gap: 12px; padding: 4px 8px 4px 0; }
+.steps.edit li.moving { background: var(--well); box-shadow: inset 3px 0 0 var(--accent); }
+.steps.edit .step-name { padding: 6px 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
+.steps.edit .step-name:hover > span { text-decoration: underline; text-underline-offset: 3px; }
+.steps.edit .step-name small { display: block; font-weight: 400; }
+.steps.edit .step-name small:empty { display: none; }
+.grip { flex: none; width: 32px; height: 36px; padding: 8px 9px; border: 0; border-radius: var(--radius); background: radial-gradient(circle, var(--muted) 1.5px, transparent 2px) 0 0 / 7px 7px content-box; cursor: grab; touch-action: none; }
+.grip:focus-visible, .steps.edit .step-name:focus-visible { outline-offset: -3px; }
+.grip:hover { background-color: color-mix(in srgb, var(--text) 10%, transparent); }
+.moving .grip { cursor: grabbing; }
+.step-form { flex: 1; min-width: 0; display: grid; gap: 8px; padding: 10px 0 10px 8px; }
+.step-form label { color: var(--muted); font-size: 0.9375rem; }
+.step-form label input { margin-top: 4px; }
+.step-add { margin: 16px 0 10px; }
+.kinds { margin-bottom: 8px; }
+.kinds button { display: inline-flex; align-items: center; gap: 9px; }
+.kinds .mark { --node: 11px; }
+.field > .label + .hint { margin: -4px 0 10px; }
 
 .checks li { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; border-bottom: 1px solid var(--line); }
 .checks[data-scroll] { max-height: 460px; overflow-y: auto; }

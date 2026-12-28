@@ -1,6 +1,7 @@
 import { confirmDialog, field, h, openDialog, region, toast, toggle } from '../dom.js';
 import { attempt, call } from '../api.js';
 import { route } from '../route.js';
+import { stepEditor } from '../step_editor.js';
 import { catalog, refresh, runAction, store, update } from '../store.js';
 import { chronoElapsed, drawTime, formatDelta, formatMs, formatTimer } from '../time.js';
 
@@ -139,7 +140,7 @@ function progressText(p) {
 
 function stepBlock(d) {
   const total = d.steps.length, i = d.current_step, step = d.steps[i], next = d.steps[i + 1];
-  if (!total) return h('p', { class: 'now-desc' }, 'Aucune étape pour ce run. Ajoute-les plus bas, tu pourras en coller toute une liste.');
+  if (!total) return h('p', { class: 'now-desc' }, 'Aucune étape pour ce run. Ajoute-les plus bas, une par une.');
   return [
     h('p', { class: `now ${step?.type || 'ending'}` }, step ? step.name : 'Parcours terminé'),
     step?.description && h('p', { class: 'now-desc' }, step.description),
@@ -225,48 +226,27 @@ function steps(d) {
     })) : h('p', { class: 'hint' }, 'Les étapes dessinent ton parcours ici, dans le chat avec !step et dans l’overlay.'));
 }
 
-// Une étape par ligne : bien plus rapide que des formulaires, et on peut coller
-// une liste trouvée dans une soluce.
-export function stepsToText(list) {
-  return list.map(s => ({ boss: '! ', ending: '> ', story: '' })[s.type] + s.name + (s.description ? ` | ${s.description}` : '')).join('\n');
-}
-
-export function textToSteps(text) {
-  return text.split('\n').map(l => l.trim()).filter(Boolean).map(line => {
-    const type = line[0] === '!' ? 'boss' : line[0] === '>' ? 'ending' : 'story';
-    const [name, ...desc] = (type === 'story' ? line : line.slice(1)).split('|');
-    return { name: name.trim(), type, description: desc.join('|').trim() };
-  });
-}
-
-// Le texte ne dit pas quelle ligne était quelle étape : on la reconnaît à son
-// nom, sinon (renommée) à sa place. Sans ça, l'étape en cours se décale et les
-// noms de boss différents du nom de l'étape disparaissent.
-function matchSteps(list, old) {
-  const free = new Set(old);
-  const pair = (step, known) => {
-    free.delete(known);
-    step.id = known.id;
-    if (known.boss && known.boss !== known.name) step.boss = known.boss;
-  };
-  for (const step of list) {
-    const known = [...free].find(o => o.name === step.name);
-    if (known) pair(step, known);
-  }
-  list.forEach((step, i) => { if (!step.id && free.has(old[i])) pair(step, old[i]); });
-  return list;
-}
-
-export const STEPS_HINT = 'Une étape par ligne. Commence par ! pour un boss et par > pour la fin. Ajoute une description après une barre | si tu veux.';
-
 function editSteps(d) {
-  const area = h('textarea', { rows: 14, value: stepsToText(d.steps), placeholder: 'Manoir des Baker\n! Jack Baker\nVieille maison\n> Fin' });
-  openDialog('Étapes du parcours', close => h('form', {
+  if (d.modules.chrono && ['running', 'paused'].includes(d.chrono.state)) {
+    toast('Remets le chrono à zéro avant de modifier les étapes.', 'error');
+    return;
+  }
+  const editor = stepEditor(d.steps, d.current_step > 0 ? d.steps[d.current_step]?.id : null);
+  const dialog = openDialog('Étapes du parcours', close => h('form', {
     onsubmit: async e => {
       e.preventDefault();
-      if (await update('steps', matchSteps(textToSteps(area.value), d.steps), 'Étapes enregistrées')) close();
+      if (await update('steps', editor.value(), 'Étapes enregistrées')) close();
     },
-  }, field('Étapes', area, STEPS_HINT), saveRow(close)));
+  }, editor.el, saveRow(close)));
+  // Un Échap de trop effacerait toute la saisie : le premier prévient.
+  let warned = false;
+  dialog.addEventListener('cancel', e => {
+    if (warned || !editor.changed()) return;
+    e.preventDefault();
+    warned = true;
+    toast('Tes étapes ne sont pas enregistrées. Refais Échap pour les abandonner.', 'error');
+  });
+  editor.focus();
 }
 
 const saveRow = (close, label = 'Enregistrer') => h('div', { class: 'row end' },

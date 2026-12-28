@@ -1,6 +1,6 @@
 import { h } from './dom.js';
 
-const KIND = { story: 'Étape', boss: 'Boss', ending: 'Fin' };
+export const KIND = { story: 'Étape', boss: 'Boss', ending: 'Fin' };
 
 // Le parcours : la ligne d'étapes qui représente un run partout dans
 // l'application (page en direct, liste des jeux, overlay OBS).
