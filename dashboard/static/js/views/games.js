@@ -3,7 +3,7 @@ import { call } from '../api.js';
 import { route } from '../route.js';
 import { formatMs } from '../time.js';
 import { catalog } from '../store.js';
-import { cover, goLive } from './live.js';
+import { cover, goLive, removeSheet } from './live.js';
 
 let zone = null;
 let list = null;
@@ -69,7 +69,8 @@ function runRow(r) {
     h('div', { class: 'run-action' }, r.live ? h('span', { class: 'on-air' }, 'En direct')
       : r.run.status === 'termine' ? h('span', { class: 'finished' }, `Terminé le ${r.run.finished}`)
         : h('button', { class: 'btn small', type: 'button', onclick: async () => { await goLive(r.file); draw(); } }, 'Passer en direct'),
-    h('a', { class: 'btn small', href: sheetLink(r), 'aria-label': `Voir la fiche ${r.game}, ${r.run.name}` }, 'Voir la fiche')));
+    h('a', { class: 'btn small', href: sheetLink(r), 'aria-label': `Voir la fiche ${r.game}, ${r.run.name}` }, 'Voir la fiche'),
+    h('button', { class: 'link', type: 'button', 'aria-label': `Supprimer la fiche ${r.game}, ${r.run.name}`, onclick: () => removeSheet(r, draw) }, 'Supprimer')));
 }
 
 function group(runs) {

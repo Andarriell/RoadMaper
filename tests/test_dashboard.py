@@ -191,6 +191,15 @@ def test_morts_et_suppression(client, creer):
     assert client.get("/api/state").json["run"] is None
 
 
+def test_une_fiche_recreee_repart_a_zero_mort(client):
+    jeu = {"game": "Resident Evil 7", "run_type": "histoire", "live": True}
+    f = client.post("/api/games", json=jeu).json["file"]
+    client.post(f"/api/game/{f}/death", json={"action": "increment"})
+    client.delete(f"/api/game/{f}")
+    assert client.post("/api/games", json=jeu).json["file"] == f
+    assert client.get("/api/state").json["run"]["deaths"] == 0
+
+
 @pytest.mark.parametrize("nom", ["../../.env", "..%2f..%2f.env", "private.json", "C:x.json"])
 def test_impossible_de_sortir_du_dossier_des_jeux(client, nom):
     for r in (client.post(f"/api/game/{nom}/update", json={"field": "run.name", "value": "x"}), client.delete(f"/api/game/{nom}")):

@@ -93,6 +93,8 @@ def api_create():
             warning = f"Run créé, mais sans les succès Steam. {e}"
 
     filename = game_manager.create_game(data)
+    # Le nom d'une fiche supprimée peut resservir : ne pas hériter de ses morts.
+    deaths.reset(filename)
     if p.get("live"):
         _go_live(filename)
     elif not known:

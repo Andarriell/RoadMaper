@@ -127,8 +127,9 @@ Pour donner le bot à quelqu'un, envoie le lien de cette page, jamais ton dossie
 Le projet ne contient aucune fiche : chaque personne part d'une bibliothèque vide.
 
 **Remettre la fiche à zéro**, sur la page En direct, efface la progression et les
-morts d'un run mais garde tes étapes et tes compteurs. Une fiche remise à zéro ou
-supprimée laisse une copie dans `userdata/corbeille/`.
+morts d'un run mais garde tes étapes et tes compteurs. **Supprimer** l'enlève pour
+de bon, depuis la page Jeux ou depuis la fiche. Dans les deux cas, une copie est
+gardée dans `userdata/corbeille/`.
 
 Le dashboard n'est accessible que depuis ton PC.
 

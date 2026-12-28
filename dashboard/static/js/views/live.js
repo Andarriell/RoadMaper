@@ -354,7 +354,14 @@ function about(run) {
       done ? h('button', { class: 'btn', type: 'button', onclick: () => update('run.status', 'en_cours', 'Run repris') }, 'Reprendre ce run')
         : h('button', { class: 'btn', type: 'button', onclick: () => finish(run) }, 'Terminer le run'),
       h('button', { class: 'btn quiet', type: 'button', onclick: () => editRun(run) }, 'Modifier'),
-      h('button', { class: 'link', type: 'button', onclick: () => resetSheet(run) }, 'Remettre la fiche à zéro')));
+      h('button', { class: 'link', type: 'button', onclick: () => resetSheet(run) }, 'Remettre la fiche à zéro'),
+      h('button', { class: 'link', type: 'button', onclick: () => removeSheet({ file: run.file, live: run.file === store.state.live.current, ...d }, () => { location.hash = '#jeux'; }) }, 'Supprimer la fiche')));
+}
+
+export function removeSheet({ file, game, run, live }, done) {
+  confirmDialog('Supprimer cette fiche ?',
+    `${game}, ${run.name}. ${live ? 'Elle est en direct : ton overlay n’affichera plus de jeu. ' : ''}L’historique de ta chaîne reste, et une copie de la fiche est gardée dans userdata/corbeille.`,
+    'Supprimer', async () => { if (await attempt(() => call(`/api/game/${file}`, 'DELETE'), 'Fiche supprimée')) done(); });
 }
 
 function resetSheet(run) {
@@ -404,16 +411,7 @@ function editRun(run) {
   field('Nom du run', name),
   h('fieldset', {}, h('legend', {}, "Ce qui s'affiche"),
     Object.entries(catalog.modules).map(([key, label]) => toggle(label, d.modules[key], async (v, box) => { if (!await update(`modules.${key}`, v)) box.checked = !v; }))),
-  h('div', { class: 'row spread' },
-    h('button', {
-      class: 'btn quiet', type: 'button',
-      onclick: () => { close(); confirmDialog('Supprimer ce run ?', `${d.game}, ${d.run.name}. Le fichier part dans userdata/corbeille, tu peux encore le récupérer à la main.`, 'Supprimer', () => remove(run.file)); },
-    }, 'Supprimer ce run'),
-    saveRow(close))));
-}
-
-async function remove(file) {
-  if (await attempt(() => call(`/api/game/${file}`, 'DELETE'), 'Run supprimé')) location.hash = '#jeux';
+  saveRow(close)));
 }
 
 // ── Raccourcis clavier ──────────────────────────────────────────────────────
