@@ -1,6 +1,6 @@
 import { h, region } from './dom.js';
 import { call, attempt } from './api.js';
-import { applyTheme } from './theme.js';
+import { showTheme } from './decor.js';
 import { onChange, refresh, store } from './store.js';
 import * as live from './views/live.js';
 import * as games from './views/games.js';
@@ -89,7 +89,7 @@ onChange(() => {
   PAGES[page].view.draw?.();
 });
 
-applyTheme(store.settings.theme);
+showTheme(store.settings.theme);
 window.addEventListener('hashchange', navigate);
 navigate();
 

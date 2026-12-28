@@ -21,38 +21,57 @@ from modules.storage import read_json, write_json
 COLOR_NAMES = ("bg", "panel", "text", "accent", "danger", "success")
 
 
-def _preset(label, colors, title, body, shape):
+def _preset(label, colors, title, body, shape, decor):
     return {
         "label": label,
         "colors": dict(zip(COLOR_NAMES, colors)),
-        "font_title": title, "font_body": body, "shape": shape,
+        "font_title": title, "font_body": body, "shape": shape, "decor": decor,
     }
 
 
+DEFAULT_PRESET = "neon"
 PRESETS = {
-    "sauvegarde": _preset("Salle de sauvegarde", ("#10262b", "#18363c", "#ecf2ea", "#f4c95d", "#ff7d68", "#86d9a5"),
-                          "Saira Condensed", "Atkinson Hyperlegible", "doux"),
-    "neon": _preset("Néon Rift", ("#03050b", "#0b1020", "#eef5ff", "#35d9ff", "#ff5d8f", "#70f0c7"),
-                    "Oxanium", "Inter", "rond"),
-    "braise": _preset("Feu de camp", ("#1f1613", "#2d211c", "#f0e2cf", "#ff9142", "#f2545b", "#a9c46c"),
-                      "Cinzel", "Alegreya Sans", "droit"),
-    "cartouche": _preset("Cartouche", ("#c3cda0", "#d5ddb8", "#1f2d1a", "#3f6b2a", "#a3291c", "#2c6e49"),
-                         "Jersey 15", "Sometype Mono", "droit"),
-    "memoire": _preset("Carte mémoire", ("#c9c8d3", "#dedde6", "#23222e", "#2b4fc4", "#b3203a", "#1c6b4a"),
-                       "Saira Condensed", "Barlow", "doux"),
-    "arcade": _preset("Borne d'arcade", ("#2a1238", "#3b1c4d", "#fff1fb", "#ffd23f", "#ff5a5f", "#4be3b0"),
-                      "Bungee", "Rubik", "rond"),
+    "neon": _preset("Néon Rift", ("#14063f", "#26107a", "#f4f0ff", "#00eaff", "#ff5cab", "#b4ff39"),
+                    "Oxanium", "Exo 2", "rond", "grille"),
+    "lune": _preset("Lune de sang", ("#2b0420", "#5a0a30", "#fff0e8", "#ffdca3", "#ff6480", "#8cf0c4"),
+                    "Pirata One", "Alegreya", "doux", "lune"),
+    "braise": _preset("Feu de camp", ("#2b0c04", "#240903", "#ffefdc", "#ffb01f", "#ff6a4d", "#cbe84f"),
+                      "Cinzel", "Alegreya Sans", "droit", "flammes"),
+    "abysses": _preset("Abysses", ("#003a68", "#001d3a", "#e8fffb", "#2ff5d8", "#ff7a62", "#d9ff6b"),
+                       "Limelight", "Lexend", "doux", "abysses"),
+    "foret": _preset("Forêt maudite", ("#06352a", "#021813", "#ecfff2", "#e4ff5c", "#ff7d5c", "#5df2b0"),
+                     "Almendra", "Alegreya Sans", "doux", "foret"),
+    "or": _preset("Âge d'or", ("#2a1d02", "#120c00", "#fff6dc", "#ffd34a", "#ff6b4f", "#a6ef7a"),
+                  "Marcellus", "Barlow", "droit", "or"),
+    "cerisiers": _preset("Cerisiers", ("#1c2360", "#141a52", "#fff2f8", "#ff9fcb", "#ff6166", "#9ff0b8"),
+                         "Shippori Mincho", "Nunito Sans", "doux", "petales"),
+    "hyper": _preset("Hyperespace", ("#07071f", "#141a63", "#f3f6ff", "#ffd21f", "#ff6257", "#4dffa6"),
+                     "Jersey 20", "Chakra Petch", "droit", "etoiles"),
 }
 
 # Polices proposées. Le streamer peut aussi taper le nom d'une autre police
 # Google ou d'une police installée sur son PC.
 FONTS = {
-    "title": ["Saira Condensed", "Oxanium", "Cinzel", "Jersey 15", "Bungee", "Teko", "Bebas Neue",
-              "Rajdhani", "Orbitron", "Press Start 2P", "Creepster", "MedievalSharp"],
-    "body": ["Atkinson Hyperlegible", "Inter", "Barlow", "Rubik", "Alegreya Sans", "Sometype Mono", "Lexend",
-             "Nunito Sans"],
+    "title": ["Oxanium", "Pirata One", "Cinzel", "Limelight", "Almendra", "Marcellus", "Shippori Mincho", "Jersey 20",
+              "Saira Condensed", "Bungee", "Teko", "Bebas Neue", "Rajdhani", "Orbitron", "Press Start 2P", "Creepster",
+              "MedievalSharp"],
+    "body": ["Exo 2", "Alegreya", "Alegreya Sans", "Lexend", "Barlow", "Nunito Sans", "Chakra Petch",
+             "Atkinson Hyperlegible", "Inter", "Rubik", "Sometype Mono"],
 }
 SHAPES = {"droit": "Angles droits", "doux": "Angles doux", "rond": "Angles ronds"}
+# Dessinés dans static/js/decor.js ; leur ambiance fixe est dans static/css/decor.css.
+NO_DECOR = "aucun"
+DECORS = {
+    NO_DECOR: "Fond uni",
+    "grille": "Grille néon",
+    "lune": "Lune rouge",
+    "flammes": "Flammes",
+    "abysses": "Fonds marins",
+    "foret": "Forêt et lucioles",
+    "or": "Poussière d'or",
+    "petales": "Pétales",
+    "etoiles": "Étoiles",
+}
 
 SECTIONS = {
     "deaths": "Compteur de morts",
@@ -107,12 +126,16 @@ _HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
 _FONT = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 \-]{0,39}$")
 
 
+def _preset_theme(key: str) -> dict:
+    return {"preset": key, **{k: v for k, v in copy.deepcopy(PRESETS[key]).items() if k != "label"}}
+
+
 def default_settings() -> dict:
-    theme = {k: v for k, v in copy.deepcopy(PRESETS["sauvegarde"]).items() if k != "label"}
     return {
         "channel_name": config.get("TWITCH_CHANNEL") or "Ma chaîne",
         "logo": None,
-        "theme": {"preset": "sauvegarde", **theme},
+        "theme": _preset_theme(DEFAULT_PRESET),
+        "animations": True,
         "sections": {name: True for name in SECTIONS},
         "chat": {
             "commands": {name: {"enabled": True, "cooldown": cooldown}
@@ -135,7 +158,21 @@ def settings_lock() -> FileLock:
 def load_settings() -> dict:
     """Réglages enregistrés, complétés par les valeurs par défaut : un réglage
     ajouté par une mise à jour apparaît sans rien casser."""
-    return _merge(default_settings(), read_json(SETTINGS_FILE, {}) or {})
+    saved = read_json(SETTINGS_FILE, {}) or {}
+    settings = _merge(default_settings(), saved)
+    if "theme" in saved:
+        settings["theme"] = _update_theme(settings["theme"], had_decor="decor" in saved["theme"])
+    return settings
+
+
+def _update_theme(theme: dict, had_decor: bool) -> dict:
+    """Un thème de la liste suit ses retouches d'une version à l'autre ; retiré de
+    la liste, il laisse sa place au thème par défaut. Des couleurs choisies à la
+    main, elles, ne changent jamais toutes seules."""
+    if theme["preset"] != "perso":
+        return _preset_theme(theme["preset"] if theme["preset"] in PRESETS else DEFAULT_PRESET)
+    # Enregistré avant les décors : il ne doit pas hériter de celui du thème par défaut.
+    return theme if had_decor else {**theme, "decor": NO_DECOR}
 
 
 def is_untouched() -> bool:
@@ -180,6 +217,8 @@ def clean_settings(s: dict) -> dict:
     theme = s["theme"]
     if theme["preset"] not in PRESETS and theme["preset"] != "perso":
         raise UserError("Thème inconnu.")
+    if theme["preset"] in PRESETS:
+        theme = s["theme"] = _preset_theme(theme["preset"])
     for key in COLOR_NAMES:
         if not isinstance(theme["colors"].get(key), str) or not _HEX.match(theme["colors"][key]):
             raise UserError("Une couleur doit s'écrire comme #f4c95d.")
@@ -188,6 +227,9 @@ def clean_settings(s: dict) -> dict:
             raise UserError("Nom de police invalide : lettres, chiffres, espaces et tirets seulement.")
     if theme["shape"] not in SHAPES:
         raise UserError("Forme d'angles inconnue.")
+    if theme["decor"] not in DECORS:
+        raise UserError("Décor inconnu.")
+    s["animations"] = bool(s["animations"])
 
     for group in (s["sections"], s["overlay"]["parts"]):
         for key in group:

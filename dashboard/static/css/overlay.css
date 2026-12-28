@@ -1,4 +1,5 @@
 @import url("route.css");
+@import url("decor.css");
 
 /* Page transparente : seul le contenu apparaît par-dessus le jeu. */
 :root { --scale: 1; --opacity: 85%; --line-strong: color-mix(in srgb, var(--text) 45%, var(--bg)); }
@@ -7,7 +8,9 @@ html { font-size: calc(20px * var(--scale)); background: transparent; }
 body { margin: 0; height: 100vh; overflow: hidden; background: transparent; color: var(--text); font: 1rem/1.2 var(--font-body); }
 p, ol { margin: 0; padding: 0; list-style: none; }
 
-#overlay { position: absolute; background: color-mix(in srgb, var(--bg) var(--opacity), transparent); border-radius: var(--radius-lg); }
+#overlay { position: absolute; isolation: isolate; background: color-mix(in srgb, var(--bg) var(--opacity), transparent); border-radius: var(--radius-lg); }
+/* L'ambiance suit l'opacité choisie : à 0, il ne reste que le texte. */
+#overlay::before { content: ''; position: absolute; inset: 0; z-index: -1; border-radius: inherit; background: var(--ambiance, none); box-shadow: var(--contour, none); opacity: var(--opacity); }
 #overlay:empty { display: none; }
 .bandeau { left: 1.2rem; right: 1.2rem; bottom: 1.2rem; display: flex; align-items: center; gap: 2rem; padding: 0.8rem 1.6rem; }
 .colonne { right: 1rem; top: 1rem; width: min(20rem, calc(100vw - 2rem)); display: grid; grid-template-columns: repeat(auto-fit, minmax(6rem, 1fr)); gap: 0.9rem; padding: 1.1rem; }

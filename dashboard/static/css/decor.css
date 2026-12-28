@@ -1,0 +1,10 @@
+/* L'ambiance fixe de chaque décor, pour l'overlay OBS et les vignettes de
+   thème. Le décor animé du dashboard est dans js/decor.js. */
+[data-decor=grille] { --ambiance: linear-gradient(0deg, color-mix(in srgb, var(--danger) 34%, transparent), transparent 80%); --contour: inset 0 0 0 2px var(--accent), 0 0 26px color-mix(in srgb, var(--accent) 55%, transparent); }
+[data-decor=lune] { --ambiance: radial-gradient(60% 220% at 62% 0, rgb(212 18 47 / 0.55), transparent); }
+[data-decor=flammes] { --ambiance: radial-gradient(70% 150% at 50% 130%, rgb(255 90 10 / 0.75), transparent), radial-gradient(25% 120% at 74% 130%, rgb(255 150 20 / 0.6), transparent); }
+[data-decor=abysses] { --ambiance: linear-gradient(115deg, transparent 30%, color-mix(in srgb, var(--accent) 14%, transparent) 36% 41%, transparent 47% 56%, color-mix(in srgb, var(--accent) 11%, transparent) 60% 62%, transparent 68%); }
+[data-decor=foret] { --ambiance: linear-gradient(0deg, color-mix(in srgb, var(--success) 26%, transparent), transparent 75%); }
+[data-decor=or] { --ambiance: radial-gradient(60% 160% at 50% -40%, color-mix(in srgb, var(--accent) 34%, transparent), transparent); --contour: inset 0 0 0 1px color-mix(in srgb, var(--accent) 60%, transparent); }
+[data-decor=petales] { --ambiance: radial-gradient(40% 170% at 58% 100%, color-mix(in srgb, var(--accent) 28%, transparent), transparent); }
+[data-decor=etoiles] { --ambiance: linear-gradient(90deg, rgb(41 51 242 / 0.35), transparent 60%); --contour: inset 0 0 0 3px var(--accent); }

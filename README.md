@@ -11,7 +11,8 @@ et l'overlay OBS suivent.
 - **Un chrono de speedrun** avec un temps par étape, l'écart avec ton record et le
   nombre d'essais.
 - **Un overlay OBS** en bandeau ou en colonne, à ajouter en collant un lien.
-- **Ton style** : six thèmes, puis tes couleurs, tes polices, ton logo.
+- **Ton style** : huit thèmes au décor animé, puis tes couleurs, tes polices, ton
+  logo.
 - **Un bot** qui répond dans le chat et charge le bon run quand tu changes de
   catégorie sur Twitch.
 - **Steam, si tu veux** : choix du jeu dans ta bibliothèque et import des succès.
@@ -300,6 +301,7 @@ python -m pytest
 | `bot.py` | Commandes du chat |
 | `logiciel.py`, `roadmaper.spec` | Fenêtre du logiciel Windows et sa fabrication |
 | `dashboard/` | Serveur Flask et interface (modules JavaScript, sans étape de build) |
+| `dashboard/static/js/decor.js` | Décors animés des thèmes |
 | `modules/run_model.py` | Types de run et champs modifiables |
 | `modules/settings_manager.py` | Thèmes, sections, commandes et leurs délais |
 | `modules/paths.py` | Emplacement de chaque fichier |

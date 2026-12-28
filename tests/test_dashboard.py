@@ -2,6 +2,7 @@
 
 import io
 import os
+import re
 import subprocess
 import sys
 
@@ -12,8 +13,9 @@ import config
 from dashboard import app as dashboard_app
 from dashboard import auth, bot_process
 from modules import game_manager, live_state, paths, private_store, twitch_api
+from modules import settings_manager as sm
 from modules.run_model import request_nightmare
-from modules.storage import read_json
+from modules.storage import read_json, write_json
 
 MOT_DE_PASSE = "été-1234"
 
@@ -254,6 +256,52 @@ def test_couleur_invalide_ne_passe_pas_dans_le_css(client, couleur):
     client.post("/api/settings", json={"theme": {"preset": "perso", "colors": {"accent": couleur}}})
     page = client.get("/").text
     assert page.count("</style>") == 1
+
+
+@pytest.mark.parametrize("preset, attendu", [("sauvegarde", "neon"), ("perso", "perso")])
+def test_theme_enregistre_par_une_ancienne_version(client, preset, attendu):
+    """« Salle de sauvegarde » n'est plus dans la liste : le thème par défaut le
+    remplace, et l'enregistrement marche toujours. Un thème personnel ne bouge pas."""
+    ancien = {"preset": preset, "colors": {"bg": "#10262b", "panel": "#18363c", "text": "#ecf2ea", "accent": "#f4c95d", "danger": "#ff7d68", "success": "#86d9a5"},
+              "font_title": "Saira Condensed", "font_body": "Atkinson Hyperlegible", "shape": "doux"}
+    write_json(paths.SETTINGS_FILE, {"channel_name": "Ma chaîne", "theme": ancien})
+    r = client.post("/api/settings", json={"channel_name": "Autre nom"})
+    assert r.status_code == 200
+    assert r.json["theme"] == (sm._preset_theme("neon") if attendu == "neon" else {**ancien, "decor": "aucun"})
+    assert r.json["theme"]["preset"] == attendu
+
+
+def test_un_theme_de_la_liste_suit_ses_retouches(client):
+    write_json(paths.SETTINGS_FILE, {"theme": {"preset": "braise", "colors": {"bg": "#1f1613"}}})
+    theme = client.post("/api/settings", json={"animations": False}).json["theme"]
+    assert theme["colors"] == sm.PRESETS["braise"]["colors"] and theme["decor"] == "flammes"
+
+
+def test_decor_inconnu_refuse(client):
+    r = client.post("/api/settings", json={"theme": {"preset": "perso", "decor": "x] {} body {display:none"}})
+    assert r.status_code == 400
+    assert sm.load_settings()["theme"]["decor"] == sm.PRESETS[sm.DEFAULT_PRESET]["decor"]
+
+
+def test_chaque_decor_est_dessine_partout():
+    """Un décor existe à trois endroits : la liste, le dessin animé et l'ambiance de l'overlay."""
+    static = os.path.join(paths.BASE_DIR, "dashboard", "static")
+    lire = lambda *nom: open(os.path.join(static, *nom), encoding="utf-8").read()
+    attendus = set(sm.DECORS) - {sm.NO_DECOR}
+    assert set(re.findall(r"^  (\w+): `", lire("js", "decor.js"), re.M)) == attendus
+    assert set(re.findall(r"^\[data-decor=(\w+)\]", lire("css", "decor.css"), re.M)) == attendus
+    assert {p["decor"] for p in sm.PRESETS.values()} == attendus
+
+
+@pytest.mark.parametrize("cle", sm.PRESETS)
+def test_chaque_theme_se_lit(cle):
+    """Au moins 4,5 de contraste, le seuil d'accessibilité WCAG AA pour du texte."""
+    couleurs = sm.PRESETS[cle]["colors"]
+    lum = lambda nom: sm._luminance(couleurs[nom]) + 0.05
+    for encre in ("text", "accent", "danger", "success"):
+        for fond in ("bg", "panel"):
+            clair, sombre = sorted((lum(encre), lum(fond)), reverse=True)
+            assert clair / sombre >= 4.5, f"{encre} sur {fond}"
 
 
 def test_logo(client):

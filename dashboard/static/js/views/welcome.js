@@ -1,5 +1,5 @@
 import { field, h, region } from '../dom.js';
-import { applyTheme } from '../theme.js';
+import { showTheme } from '../decor.js';
 import { saveSettings, store } from '../store.js';
 import { loadAccounts, stopPolling, twitchPanel } from './accounts.js';
 import { importData } from './software.js';
@@ -41,7 +41,7 @@ async function show(step) {
     const name = h('input', { type: 'text', maxLength: 40, value: store.settings.channel_name });
     const picker = h('div', {});
     const draw = () => region(picker, null, () => presetPicker(store.settings.theme.preset, async theme => {
-      applyTheme(theme);
+      showTheme(theme);
       await saveSettings({ theme }, '');
       draw();
     }), true);

@@ -74,7 +74,7 @@ def create_app() -> Flask:
             "desktop": config.DESKTOP,
             "catalog": {
                 "run_types": RUN_TYPES, "modules": MODULES, "presets": sm.PRESETS, "fonts": sm.FONTS,
-                "shapes": sm.SHAPES, "sections": sm.SECTIONS, "overlay_parts": sm.OVERLAY_PARTS,
+                "shapes": sm.SHAPES, "decors": sm.DECORS, "sections": sm.SECTIONS, "overlay_parts": sm.OVERLAY_PARTS,
                 "overlay_layouts": sm.OVERLAY_LAYOUTS,
                 "commands": {k: {"label": d, "mod": m} for k, (d, m, _) in sm.COMMANDS.items()},
             },

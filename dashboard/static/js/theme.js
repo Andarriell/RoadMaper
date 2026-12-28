@@ -34,6 +34,9 @@ export function applyTheme(theme, target = document.documentElement) {
   loadFont(theme.font_title);
   loadFont(theme.font_body);
   Object.entries(themeVars(theme)).forEach(([k, v]) => target.style.setProperty(k, v));
+  // Sans décor, pas d'attribut : la page garde son fond uni.
+  if (theme.decor === 'aucun') delete target.dataset.decor;
+  else target.dataset.decor = theme.decor;
 }
 
 // Une police absente de Google Fonts échoue sans bruit : si elle est installée

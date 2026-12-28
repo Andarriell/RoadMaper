@@ -1,7 +1,8 @@
-import { field, h, region, toast } from '../dom.js';
+import { field, h, region, toast, toggle } from '../dom.js';
 import { attempt, call } from '../api.js';
 import { route } from '../route.js';
-import { applyTheme, contrast, loadFont, themeVars } from '../theme.js';
+import { motionReduced, play, showTheme } from '../decor.js';
+import { contrast, loadFont, themeVars } from '../theme.js';
 import { catalog, notify, saveSettings, store } from '../store.js';
 
 const COLORS = {
@@ -17,7 +18,7 @@ export function presetPicker(selected, onPick) {
   return h('div', { class: 'presets', role: 'radiogroup', 'aria-label': 'Thèmes' }, Object.entries(catalog.presets).map(([key, p]) => {
     loadFont(p.font_title);
     return h('button', {
-      type: 'button', role: 'radio', 'aria-checked': String(selected === key), class: 'preset', style: themeVars(p),
+      type: 'button', role: 'radio', 'aria-checked': String(selected === key), class: 'preset', data: { decor: p.decor }, style: themeVars(p),
       onclick: () => onPick(presetTheme(key)),
     }, h('span', { class: 'preset-name' }, p.label), route(['story', 'boss', 'story', 'story', 'ending'], 2, { small: true, label: '' }));
   }));
@@ -25,14 +26,14 @@ export function presetPicker(selected, onPick) {
 
 // Quitter la page sans enregistrer rend au dashboard son thème enregistré.
 export function dropDraft() {
-  if (draft) applyTheme(store.settings.theme);
+  if (draft) showTheme(store.settings.theme);
   draft = null;
 }
 
 export function themeEditor(zone) {
   draft = draft || structuredClone(store.settings.theme);
-  const redraw = () => { applyTheme(draft); themeEditor(zone); };
-  const custom = patch => { Object.assign(draft, patch, { preset: 'perso' }); applyTheme(draft); drawFoot(); };
+  const redraw = () => { showTheme(draft); themeEditor(zone); };
+  const custom = patch => { Object.assign(draft, patch, { preset: 'perso' }); showTheme(draft); drawFoot(); };
   const foot = h('div', { class: 'savebar' });
   const warn = h('div', {});
 
@@ -62,10 +63,16 @@ export function themeEditor(zone) {
     h('div', { class: 'segments', role: 'group', 'aria-label': 'Forme des angles' }, Object.entries(catalog.shapes).map(([key, label]) => h('button', {
       type: 'button', 'aria-pressed': String(draft.shape === key), onclick: () => { Object.assign(draft, { shape: key, preset: 'perso' }); redraw(); },
     }, label))),
+    h('h2', {}, 'Décor'),
+    field('Derrière le dashboard', h('select', { class: 'short', onchange: e => custom({ decor: e.target.value }) },
+      Object.entries(catalog.decors).map(([key, label]) => h('option', { value: key, selected: draft.decor === key }, label))),
+    "L'overlay OBS en reprend l'ambiance, sans l'animation."),
+    toggle('Animer le décor', store.settings.animations, async animations => { await saveSettings({ animations }, ''); play(); },
+      motionReduced() ? 'Windows demande de réduire les animations : le décor reste fixe.' : 'Décoche si ton PC a du mal à suivre pendant un jeu.'),
     h('h2', {}, 'Chaîne'),
     identity(zone),
     h('h2', {}, 'Partager un thème'),
-    h('p', { class: 'hint' }, 'Le fichier ne contient que les couleurs, les polices et les angles.'),
+    h('p', { class: 'hint' }, 'Le fichier ne contient que les couleurs, les polices, les angles et le décor.'),
     h('div', { class: 'row' },
       h('button', { class: 'btn', type: 'button', onclick: exportTheme }, 'Exporter mon thème'),
       h('label', { class: 'btn' }, 'Importer un thème', h('input', { type: 'file', accept: '.json', class: 'visually-hidden', onchange: e => importTheme(e.target.files[0], redraw) }))),
@@ -131,7 +138,9 @@ async function importTheme(file, redraw) {
     const colors = Object.fromEntries(Object.keys(COLORS).map(k => [k, theme.colors[k].toLowerCase()]));
     const font = /^[A-Za-z0-9][A-Za-z0-9 -]{0,39}$/;
     if (!Object.values(colors).every(c => /^#[0-9a-f]{6}$/.test(c)) || !font.test(theme.font_title) || !font.test(theme.font_body) || !catalog.shapes[theme.shape]) throw new Error();
-    draft = { preset: 'perso', colors, font_title: theme.font_title, font_body: theme.font_body, shape: theme.shape };
+    // Un thème exporté avant les décors, ou d'une version plus récente, reste utilisable.
+    const decor = Object.hasOwn(catalog.decors, theme.decor) ? theme.decor : 'aucun';
+    draft = { preset: 'perso', colors, font_title: theme.font_title, font_body: theme.font_body, shape: theme.shape, decor };
     redraw();
     toast('Thème importé, enregistre-le pour le garder.');
   } catch {
