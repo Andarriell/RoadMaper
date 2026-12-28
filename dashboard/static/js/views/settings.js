@@ -43,14 +43,14 @@ function chat(zone) {
       type: 'number', min: 0, max: 3600, value: commands[name].cooldown, 'aria-label': `Délai de !${name} en secondes`,
       onchange: e => saveSettings({ chat: { commands: { [name]: { cooldown: Math.floor(Number(e.target.value) || 0) } } } }),
     }), ' s'));
-  const number = key => h('input', { type: 'number', min: 1, max: 1440, value: norage[key], onchange: e => saveSettings({ chat: { norage: { [key]: Math.floor(Number(e.target.value) || 1) } } }) });
+  const number = (key, min) => h('input', { type: 'number', min, max: 1440, value: norage[key], onchange: e => saveSettings({ chat: { norage: { [key]: Math.floor(Number(e.target.value) || min) } } }) });
   const all = Object.entries(catalog.commands);
   region(zone, null, () => [
     h('h2', {}, 'Pour tous les viewers'),
-    h('p', { class: 'hint' }, 'Le délai évite que le bot se répète. Il ne concerne pas les modérateurs.'),
+    h('p', { class: 'hint' }, 'Le délai évite que le bot se répète. Il ne concerne pas les modérateurs. Si un autre bot, comme WizeBot, réagit à la même commande, mets le même délai des deux côtés : sinon l’un réagit sans l’autre.'),
     h('div', { class: 'table-wrap' }, h('table', {}, h('thead', {}, h('tr', {}, ['Commande', 'Ce qu’elle répond', 'Délai'].map(t => h('th', { scope: 'col' }, t)))), h('tbody', {}, all.filter(([, i]) => !i.mod).map(row)))),
     h('h2', {}, 'Timer no rage'),
-    h('div', { class: 'grid2' }, field('Minutes ajoutées par !norage', number('minutes')), field('Durée maximale du timer, en minutes', number('max_minutes'), 'Au-delà, !norage n’ajoute plus rien.')),
+    h('div', { class: 'grid2' }, field('Minutes ajoutées par !norage', number('minutes', 1)), field('Durée maximale du timer, en minutes', number('max_minutes', 0), '0 pour ne pas limiter. Au-delà, !norage n’ajoute plus rien.')),
     h('h2', {}, 'Réservées à toi et tes modérateurs'),
     h('div', { class: 'table-wrap' }, h('table', {}, h('thead', {}, h('tr', {}, ['Commande', 'Effet'].map(t => h('th', { scope: 'col' }, t)))), h('tbody', {}, all.filter(([, i]) => i.mod).map(row)))),
   ], true);

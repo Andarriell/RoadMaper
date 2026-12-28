@@ -84,6 +84,14 @@ def test_delai_pour_les_viewers_mais_pas_les_mods(chat):
     assert len(chat.dit("!roadmap", mod=True)) == 1
 
 
+def test_chaque_norage_compte_par_defaut(chat):
+    """Un autre bot peut lancer un effet sur la même commande : en ignorer une
+    désynchroniserait le timer de l'effet."""
+    for i in range(1, 16):
+        assert len(chat.dit("!norage", author=f"viewer{i % 2}")) == 1
+    assert chat.bot.timer.remaining_seconds > 145 * 60
+
+
 def test_norage_est_plafonne(chat):
     save_settings({"chat": {"norage": {"minutes": 10, "max_minutes": 15}, "commands": {"norage": {"cooldown": 0}}}})
     assert "10 min" in chat.dit("!norage")[0]

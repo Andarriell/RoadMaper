@@ -74,7 +74,9 @@ COMMANDS = {
     "carriere": ("Les stats de la chaîne", False, 20),
     "legacy": ("Les derniers runs terminés", False, 20),
     "roadmap": ("Les jeux prévus", False, 20),
-    "norage": ("Ajoute du temps au timer", False, 60),
+    # Ni délai ni plafond par défaut : un autre bot (WizeBot…) peut réagir à la même
+    # commande, et un !norage ignoré ici laisserait son effet partir sans le timer.
+    "norage": ("Ajoute du temps au timer", False, 0),
     "death": ("Compte une mort", True, 0),
     "deathreset": ("Remet les morts du run à zéro", True, 0),
     "timerreset": ("Remet le timer à zéro", True, 0),
@@ -111,7 +113,7 @@ def default_settings() -> dict:
         "chat": {
             "commands": {name: {"enabled": True, "cooldown": cooldown}
                          for name, (_, _, cooldown) in COMMANDS.items()},
-            "norage": {"minutes": 10, "max_minutes": 120},
+            "norage": {"minutes": 10, "max_minutes": 0},  # 0 : sans plafond
         },
         "overlay": {
             "layout": "bandeau",
@@ -186,7 +188,7 @@ def clean_settings(s: dict) -> dict:
         command["enabled"] = bool(command["enabled"])
         _check_int(command["cooldown"], 0, 3600, "Le délai d'une commande")
     _check_int(s["chat"]["norage"]["minutes"], 1, 120, "La durée de !norage")
-    _check_int(s["chat"]["norage"]["max_minutes"], 1, 1440, "Le plafond du timer")
+    _check_int(s["chat"]["norage"]["max_minutes"], 0, 1440, "Le plafond du timer")
 
     if s["overlay"]["layout"] not in OVERLAY_LAYOUTS:
         raise UserError("Disposition d'overlay inconnue.")
