@@ -108,6 +108,7 @@ def api_twitch_poll():
         _device_login.clear()
         if not config.get("TWITCH_CHANNEL"):
             config.save({"TWITCH_CHANNEL": login})
+        bot_process.start_if_ready()
     return jsonify({"login": login})
 
 

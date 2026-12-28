@@ -29,12 +29,12 @@ def _find_data(folder: str) -> str:
         path = os.path.join(folder, name)
         if os.path.isdir(os.path.join(path, "games")):
             return path
-    raise UserError("Ce dossier n'est pas celui de streamdash. Choisis celui qui contient demarrer.bat.")
+    raise UserError("Ce dossier n'est pas celui de RoadMaper. Choisis celui qui contient demarrer.bat.")
 
 
 def import_from(folder: str):
     if paths.USERDATA_DIR == paths.HOME_DIR:
-        raise UserError("Reprise impossible quand STREAMDASH_DATA est défini.")
+        raise UserError("Reprise impossible quand ROADMAPER_DATA est défini.")
     source = _find_data(folder)
     if os.path.realpath(source) == os.path.realpath(paths.USERDATA_DIR):
         raise UserError("Ce sont déjà les données du logiciel.")

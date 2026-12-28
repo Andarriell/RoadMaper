@@ -25,10 +25,10 @@ TIMEOUT = 10
 SCOPES = "chat:read chat:edit"
 _REFRESH_MARGIN = 600  # renouvelle 10 minutes avant l'expiration
 
-# Identifiant de l'application Twitch de streamdash. Une fois l'application
-# déclarée (type « Public »), le renseigner ici évite à chaque streamer de créer
-# la sienne : ce n'est pas un secret.
-DEFAULT_CLIENT_ID = ""
+# Identifiant de l'application Twitch « RoadMaper » : les streamers n'ont rien à
+# déclarer. Ce n'est pas un secret, mais l'application doit rester de type
+# « Public ». Ne jamais écrire ici de secret client.
+DEFAULT_CLIENT_ID = "7os7g7v7hoh2qv3qy1h1rlnfiraijt"
 
 
 class TwitchError(UserError):

@@ -47,7 +47,7 @@ def _command() -> list[str]:
 
 
 def start_if_ready():
-    """Au lancement de streamdash : démarre le bot s'il est configuré."""
+    """Au lancement de RoadMaper : démarre le bot s'il est configuré."""
     if twitch_api.is_configured() and config.get("TWITCH_CHANNEL"):
         try:
             start()

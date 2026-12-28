@@ -2,7 +2,7 @@
 chcp 65001 >nul
 setlocal
 cd /d "%~dp0"
-title streamdash
+title RoadMaper
 
 if exist ".venv\Scripts\python.exe" goto installer
 
@@ -23,7 +23,7 @@ copy /y requirements.txt ".venv\installe.txt" >nul
 
 :lancer
 echo.
-echo   streamdash tourne. Garde cette fenetre ouverte pendant ton stream.
+echo   RoadMaper tourne. Garde cette fenetre ouverte pendant ton stream.
 echo   Ferme-la pour tout arreter.
 echo.
 ".venv\Scripts\python.exe" start.py

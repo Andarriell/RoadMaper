@@ -1,5 +1,5 @@
 """
-Bot Twitch de streamdash.
+Bot Twitch de RoadMaper.
 
 Lancement : python bot.py (ou depuis le dashboard, onglet Paramètres).
 

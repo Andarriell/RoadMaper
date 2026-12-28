@@ -119,15 +119,15 @@ function identity(zone) {
 
 function exportTheme() {
   const { preset, ...theme } = draft;
-  const url = URL.createObjectURL(new Blob([JSON.stringify({ streamdash_theme: theme }, null, 2)], { type: 'application/json' }));
-  h('a', { href: url, download: 'theme-streamdash.json' }).click();
+  const url = URL.createObjectURL(new Blob([JSON.stringify({ roadmaper_theme: theme }, null, 2)], { type: 'application/json' }));
+  h('a', { href: url, download: 'theme-roadmaper.json' }).click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 async function importTheme(file, redraw) {
   try {
     if (!file || file.size > 10000) throw new Error();
-    const theme = JSON.parse(await file.text()).streamdash_theme;
+    const theme = JSON.parse(await file.text()).roadmaper_theme;
     const colors = Object.fromEntries(Object.keys(COLORS).map(k => [k, theme.colors[k].toLowerCase()]));
     const font = /^[A-Za-z0-9][A-Za-z0-9 -]{0,39}$/;
     if (!Object.values(colors).every(c => /^#[0-9a-f]{6}$/.test(c)) || !font.test(theme.font_title) || !font.test(theme.font_body) || !catalog.shapes[theme.shape]) throw new Error();
@@ -135,6 +135,6 @@ async function importTheme(file, redraw) {
     redraw();
     toast('Thème importé, enregistre-le pour le garder.');
   } catch {
-    toast("Ce fichier n'est pas un thème streamdash.", 'error');
+    toast("Ce fichier n'est pas un thème RoadMaper.", 'error');
   }
 }

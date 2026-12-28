@@ -68,9 +68,9 @@ def test_reprise_annulee_ne_touche_a_rien(logiciel, client, monkeypatch):
 def test_les_donnees_du_logiciel_sont_hors_du_programme(tmp_path):
     code = ("import sys; sys.frozen = True; sys.path.insert(0, sys.argv[1]);"
             "from modules import paths; print(paths.HOME_DIR); print(paths.USERDATA_DIR)")
-    env = {k: v for k, v in os.environ.items() if k != "STREAMDASH_DATA"} | {"APPDATA": str(tmp_path)}
+    env = {k: v for k, v in os.environ.items() if k != "ROADMAPER_DATA"} | {"APPDATA": str(tmp_path)}
     sortie = subprocess.run([sys.executable, "-c", code, paths.BASE_DIR], env=env, capture_output=True, text=True, check=True)
-    assert sortie.stdout.split("\n")[:2] == [str(tmp_path / "streamdash"), str(tmp_path / "streamdash" / "userdata")]
+    assert sortie.stdout.split("\n")[:2] == [str(tmp_path / "RoadMaper"), str(tmp_path / "RoadMaper" / "userdata")]
 
 
 def test_le_logiciel_lance_le_bot_avec_son_propre_programme(monkeypatch):
@@ -111,7 +111,7 @@ def test_port_pris(occuper, monkeypatch):
     messages = []
     monkeypatch.setattr(programme, "_message", messages.append)
 
-    occuper(b"<title>Connexion | streamdash</title>")
+    occuper(b"<title>Connexion | RoadMaper</title>")
     with pytest.raises(UserError, match="tourne déjà dans ton navigateur"):
         programme._choose_port()
 
@@ -168,7 +168,7 @@ def test_reprise_dune_installation_davant_la_refonte(dossiers):
 def test_reprise_refusee(dossiers, tmp_path):
     maison, ancien = dossiers
     avant = fichiers(maison)
-    with pytest.raises(UserError, match="pas celui de streamdash"):
+    with pytest.raises(UserError, match="pas celui de RoadMaper"):
         app_data.import_from(str(tmp_path))
     with pytest.raises(UserError, match="déjà les données"):
         app_data.import_from(str(maison))

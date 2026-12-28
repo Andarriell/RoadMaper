@@ -5,8 +5,8 @@ import os
 import shutil
 import tempfile
 
-_home = tempfile.mkdtemp(prefix="streamdash_tests_")
-os.environ["STREAMDASH_DATA"] = _home
+_home = tempfile.mkdtemp(prefix="roadmaper_tests_")
+os.environ["ROADMAPER_DATA"] = _home
 for _name in ("TWITCH_TOKEN", "TWITCH_CLIENT_ID", "STEAM_API_KEY", "STEAM_ID"):
     os.environ[_name] = ""
 os.environ["TWITCH_CHANNEL"] = "machaine"

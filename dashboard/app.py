@@ -1,5 +1,5 @@
 """
-Dashboard web de streamdash.
+Dashboard web de RoadMaper.
 
 Lancement : python dashboard/app.py, ou demarrer.bat qui ouvre aussi le
 navigateur et lance le bot. Accessible sur http://localhost:5000, depuis ce PC
@@ -43,7 +43,7 @@ def create_app() -> Flask:
         SECRET_KEY=private_store.session_secret(),
         # Les cookies ne distinguent pas les ports : sans lui, une instance de
         # démonstration déconnecterait la vraie.
-        SESSION_COOKIE_NAME=f"streamdash_{config.DASHBOARD_PORT}",
+        SESSION_COOKIE_NAME=f"roadmaper_{config.DASHBOARD_PORT}",
         SESSION_COOKIE_SAMESITE="Lax",
         SESSION_COOKIE_HTTPONLY=True,
         PERMANENT_SESSION_LIFETIME=timedelta(days=30),
@@ -111,7 +111,7 @@ def run():
     logger.info(f"🎛️  Dashboard disponible sur http://localhost:{config.DASHBOARD_PORT}")
     # threaded : l'overlay, le dashboard et un appel Twitch lent ne se bloquent pas.
     # load_dotenv=False : sinon Flask charge aussi le .env du dossier courant, et
-    # une instance isolée par STREAMDASH_DATA récupère les vrais identifiants.
+    # une instance isolée par ROADMAPER_DATA récupère les vrais identifiants.
     create_app().run(host="127.0.0.1", port=config.DASHBOARD_PORT, debug=False, threaded=True, load_dotenv=False)
 
 

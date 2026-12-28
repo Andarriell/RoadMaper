@@ -114,7 +114,7 @@ def login():
 def login_submit():
     # Sans ce contrôle, un mot de passe vide ouvrirait un logiciel qui n'en a pas.
     if not config.get("DASHBOARD_PASSWORD"):
-        raise UserError("Ouvre streamdash depuis le logiciel.", 403)
+        raise UserError("Ouvre RoadMaper depuis le logiciel.", 403)
     now = time.monotonic()
     if now < _failures["until"]:
         raise UserError(f"Trop d'essais. Attends {int(_failures['until'] - now) + 1} secondes.", 429)

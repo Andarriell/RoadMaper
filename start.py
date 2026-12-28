@@ -29,7 +29,7 @@ def _after_start():
 
 def main():
     if _port_taken():
-        logger.warning(f"streamdash semble déjà lancé : {URL} s'ouvre dans ton navigateur. "
+        logger.warning(f"RoadMaper semble déjà lancé : {URL} s'ouvre dans ton navigateur. "
                        "Si ce n'est pas lui, ajoute DASHBOARD_PORT=5080 dans le fichier .env.")
         webbrowser.open(URL)
         return

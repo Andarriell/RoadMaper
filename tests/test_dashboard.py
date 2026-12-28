@@ -274,16 +274,22 @@ def test_les_comptes_ne_renvoient_aucun_secret(client, monkeypatch):
 
 
 def test_connexion_twitch_par_code(client, monkeypatch):
-    etapes = iter([None, "monbot"])
-    monkeypatch.setattr(twitch_api, "start_device_login", lambda app_id: {
+    etapes, demandes, lances = iter([None, "monbot"]), [], []
+    monkeypatch.setattr(bot_process, "start_if_ready", lambda: lances.append(True))
+    monkeypatch.setattr(twitch_api, "start_device_login", lambda app_id: demandes.append(app_id) or {
         "device_code": "confidentiel", "user_code": "ABCD", "verification_uri": "https://www.twitch.tv/activate", "expires_in": 1800, "interval": 5})
     monkeypatch.setattr(twitch_api, "finish_device_login", lambda app_id, code: next(etapes))
     config.save({"TWITCH_CHANNEL": ""})
     r = client.post("/api/twitch/connect", json={"client_id": "x" * 30})
     assert r.json["user_code"] == "ABCD" and "confidentiel" not in r.text
+    # Sans identifiant, c'est l'application RoadMaper : rien à déclarer.
+    client.post("/api/twitch/connect", json={})
+    assert demandes == ["x" * 30, twitch_api.DEFAULT_CLIENT_ID] and twitch_api.DEFAULT_CLIENT_ID
     assert client.post("/api/twitch/poll", json={}).json == {"login": None}
+    assert lances == []
     assert client.post("/api/twitch/poll", json={}).json == {"login": "monbot"}
     assert config.get("TWITCH_CHANNEL") == "monbot"
+    assert lances == [True]  # le bot rejoint le chat sans autre clic
 
 
 # ── Overlay ──────────────────────────────────────────────────────────────────

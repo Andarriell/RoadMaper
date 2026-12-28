@@ -10,7 +10,7 @@ export function software(zone) {
     h('p', { class: 'hint' }, 'Ce dossier donne accès à ton compte Twitch : ne le montre pas en stream et ne le partage pas.'),
     h('button', { class: 'btn', type: 'button', onclick: () => attempt(() => call('/api/desktop/folder', 'POST', {})) }, 'Ouvrir le dossier'),
     h('h2', {}, 'Reprendre la version navigateur'),
-    h('p', {}, 'Tu utilisais streamdash avec demarrer.bat ? Récupère tes fiches, tes comptes et tes réglages.'),
+    h('p', {}, 'Tu utilisais RoadMaper avec demarrer.bat ? Récupère tes fiches, tes comptes et tes réglages.'),
     h('p', { class: 'hint' }, 'Si OBS lit death_count.txt ou timer.txt, choisis ensuite ces fichiers dans le nouveau dossier. Le lien de l’overlay, lui, ne change pas.'),
     h('button', {
       class: 'btn', type: 'button',
@@ -21,5 +21,5 @@ export function software(zone) {
 
 export async function importData() {
   const result = await attempt(() => call('/api/desktop/import', 'POST', {}));
-  if (result?.imported) toast('Données reprises, streamdash redémarre…');
+  if (result?.imported) toast('Données reprises, RoadMaper redémarre…');
 }

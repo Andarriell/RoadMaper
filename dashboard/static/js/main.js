@@ -84,7 +84,7 @@ async function botAction(action) {
 }
 
 onChange(() => {
-  document.title = `${store.settings.channel_name} | streamdash`;
+  document.title = `${store.settings.channel_name} | RoadMaper`;
   drawChrome();
   PAGES[page].view.draw?.();
 });

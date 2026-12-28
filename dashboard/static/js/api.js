@@ -11,7 +11,7 @@ export async function call(url, method = 'GET', payload) {
   try {
     response = await fetch(url, options);
   } catch {
-    throw new Error('Le dashboard ne répond plus. Relance streamdash.');
+    throw new Error('Le dashboard ne répond plus. Relance RoadMaper.');
   }
   const data = await response.json().catch(() => ({}));
   if (data.login) location.href = '/connexion';

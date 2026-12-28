@@ -45,7 +45,7 @@ export function twitchPanel(zone, onConnected, reconnect = false) {
           h('li', {}, "Valide, ouvre l'application, puis copie son identifiant client ici.")),
         field('Identifiant client', appId)],
       h('p', { class: 'hint' }, 'Connecte-toi avec le compte qui parlera dans le chat : le tien, ou un compte créé pour le bot.'),
-      h('div', { class: 'row' }, h('button', { class: 'btn primary', type: 'submit' }, 'Connecter Twitch'),
+      h('div', { class: 'row' }, h('button', { class: 'btn primary', type: 'submit' }, 'Se connecter avec Twitch'),
         reconnect && h('button', { class: 'btn quiet', type: 'button', onclick: () => twitchPanel(zone, onConnected) }, 'Annuler')));
   }, true);
 }
@@ -56,10 +56,11 @@ async function connect(zone, clientId, done) {
   const expires = Date.now() + info.expires_in * 1000;
   const url = new URL(info.verification_uri);
   const safe = url.protocol === 'https:' && url.hostname.endsWith('twitch.tv') ? info.verification_uri : 'https://www.twitch.tv/activate';
+  window.open(safe, '_blank', 'noopener');
   region(zone, null, () => [
-    h('p', {}, 'Ouvre Twitch et vérifie que ce code est bien affiché :'),
+    h('p', {}, "Twitch s'ouvre dans ton navigateur. Vérifie qu'il affiche bien ce code, puis accepte :"),
     h('p', { class: 'device-code' }, info.user_code),
-    h('div', { class: 'row' }, h('a', { class: 'btn primary big', href: safe, target: '_blank', rel: 'noopener' }, 'Ouvrir Twitch'),
+    h('div', { class: 'row' }, h('a', { class: 'btn', href: safe, target: '_blank', rel: 'noopener' }, "Rouvrir la page si elle n'apparaît pas"),
       h('button', { class: 'btn quiet', type: 'button', onclick: () => { stopPolling(); loadAccounts().then(() => twitchPanel(zone)); } }, 'Annuler')),
     h('p', { class: 'hint' }, 'Cette page continue toute seule dès que tu as validé.'),
   ], true);

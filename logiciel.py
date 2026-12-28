@@ -1,7 +1,7 @@
 """
-streamdash en logiciel Windows : le dashboard dans sa propre fenêtre.
+RoadMaper en logiciel Windows : le dashboard dans sa propre fenêtre.
 
-C'est le point d'entrée de streamdash.exe (voir streamdash.spec). Le même
+C'est le point d'entrée de RoadMaper.exe (voir roadmaper.spec). Le même
 programme, appelé avec --bot, fait tourner le bot : il n'y a pas de Python à part.
 L'interface est celle du navigateur, servie sur le même port, car OBS lit
 l'overlay à cette adresse.
@@ -24,7 +24,7 @@ from modules.errors import UserError
 
 logger = logging.getLogger("logiciel")
 
-TITLE = "Streamdash"
+TITLE = "RoadMaper"
 RESTARTED = "--relance"
 WEBVIEW2_URL = "https://go.microsoft.com/fwlink/p/?LinkId=2124703"
 _ALREADY_EXISTS = 183
@@ -41,7 +41,7 @@ def _only_instance() -> bool:
     """Un verrou Windows, libéré tout seul même après un plantage. Un par dossier
     de données, pour pouvoir lancer une instance d'essai à côté."""
     kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
-    name = "streamdash-" + paths.HOME_DIR.lower().replace("\\", "/")
+    name = "roadmaper-" + paths.HOME_DIR.lower().replace("\\", "/")
     kernel32.CreateMutexW.restype = ctypes.c_void_p
     handle = kernel32.CreateMutexW(None, False, name)
     if ctypes.get_last_error() != _ALREADY_EXISTS:
@@ -59,13 +59,15 @@ def _is_taken(port: int) -> bool:
         return s.connect_ex(("127.0.0.1", port)) == 0
 
 
-def _is_streamdash(port: int) -> bool:
+def _is_roadmaper(port: int) -> bool:
     connection = http.client.HTTPConnection("127.0.0.1", port, timeout=3)
     try:
         connection.request("GET", "/connexion")
         response = connection.getresponse()
         # Sans mot de passe encore choisi, la version navigateur redirige.
-        return response.getheader("Location") == "/installation" or b"streamdash" in response.read(20_000)
+        page = response.read(20_000)
+        # streamdash : nom des versions d'avant, qui ont pu rester ouvertes.
+        return response.getheader("Location") == "/installation" or b"RoadMaper" in page or b"streamdash" in page
     except (OSError, http.client.HTTPException):
         return False
     finally:
@@ -77,8 +79,8 @@ def _choose_port():
     N'en change que si un autre programme l'occupe, et le retient."""
     if not _is_taken(config.DASHBOARD_PORT):
         return
-    if _is_streamdash(config.DASHBOARD_PORT):
-        raise UserError("streamdash tourne déjà dans ton navigateur.\n\n"
+    if _is_roadmaper(config.DASHBOARD_PORT):
+        raise UserError("RoadMaper tourne déjà dans ton navigateur.\n\n"
                         "Ferme sa fenêtre noire, puis relance le logiciel.")
     old = config.DASHBOARD_PORT
     # 5060 et 5061 sont refusés par les navigateurs.
@@ -87,8 +89,8 @@ def _choose_port():
         raise UserError("Aucun port libre entre 5001 et 5059 : ferme un autre programme et réessaie.")
     config.save({"DASHBOARD_PORT": str(free)})
     config.DASHBOARD_PORT = free
-    logger.warning(f"⚠️ Port {old} occupé par un autre programme : streamdash passe sur {free}.")
-    _message(f"Un autre programme utilise le port {old}. streamdash passe sur {free}.\n\n"
+    logger.warning(f"⚠️ Port {old} occupé par un autre programme : RoadMaper passe sur {free}.")
+    _message(f"Un autre programme utilise le port {old}. RoadMaper passe sur {free}.\n\n"
              "Si tu avais déjà mis l'overlay dans OBS, recopie son lien depuis la page Overlay OBS.")
 
 
@@ -113,7 +115,7 @@ def _open_window():
 
     if not winforms.is_chromium:
         raise UserError("Il manque un composant de Windows, WebView2.\n\n"
-                        f"Installe-le depuis cette adresse, puis relance streamdash :\n{WEBVIEW2_URL}")
+                        f"Installe-le depuis cette adresse, puis relance RoadMaper :\n{WEBVIEW2_URL}")
 
     threading.Thread(target=app.run, name="dashboard", daemon=True).start()
     if not _wait(lambda: _is_taken(config.DASHBOARD_PORT), 20):
@@ -122,7 +124,10 @@ def _open_window():
     window = webview.create_window(
         TITLE, auth.window_url(), width=1280, height=860, min_size=(420, 600), text_select=True, zoomable=True,
         background_color=settings_manager.load_settings()["theme"]["colors"]["bg"],
-        localization={"global.quitConfirmation": "Le bot va quitter le chat et l'overlay OBS va s'arrêter. Fermer quand même ?"},
+        localization={
+            "global.quitConfirmation": "Le bot va quitter le chat et l'overlay OBS va s'arrêter. Fermer quand même ?",
+            "windows.fileFilter.allFiles": "Tous les fichiers",
+        },
     )
 
     def before_closing():
@@ -138,6 +143,7 @@ def _open_window():
         # Un court délai laisse la réponse arriver à la page.
         threading.Timer(1.5, window.destroy).start()
 
+    webview.settings["ALLOW_DOWNLOADS"] = True  # export d'un thème
     window.events.closing += before_closing
     routes_desktop.choose_folder, routes_desktop.restart = choose_folder, restart
     threading.Thread(target=bot_process.start_if_ready, daemon=True).start()
@@ -149,7 +155,7 @@ def _run():
     # Après une reprise de données, l'instance précédente finit de se fermer.
     patience = 15 if RESTARTED in sys.argv else 0
     if not _wait(_only_instance, patience):
-        raise UserError("streamdash est déjà ouvert : regarde dans la barre des tâches.")
+        raise UserError("RoadMaper est déjà ouvert : regarde dans la barre des tâches.")
     _wait(lambda: not _is_taken(config.DASHBOARD_PORT), patience)
     _choose_port()
     _open_window()
@@ -170,7 +176,7 @@ def main() -> int:
         _message(str(e))
     except Exception:
         logger.exception("⚠️ Le logiciel n'a pas pu démarrer")
-        _message(f"streamdash n'a pas pu démarrer.\n\nLe détail est dans {os.path.join(paths.LOGS_DIR, 'streambot.log')}")
+        _message(f"RoadMaper n'a pas pu démarrer.\n\nLe détail est dans {os.path.join(paths.LOGS_DIR, 'streambot.log')}")
     return 1
 
 

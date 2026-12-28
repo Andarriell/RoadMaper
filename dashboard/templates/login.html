@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="fr">
 <head>
-  <title>{{ "Installation" if setup else "Connexion" }} | streamdash</title>
+  <title>{{ "Installation" if setup else "Connexion" }} | RoadMaper</title>
   {% include "_head.html" %}
   <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}">
 </head>
@@ -9,10 +9,10 @@
   <main>
     <div class="gate-route" id="route" aria-hidden="true"></div>
     {% if setup %}
-    <h1>Bienvenue sur streamdash</h1>
+    <h1>Bienvenue sur RoadMaper</h1>
     <p>Choisis d'abord un mot de passe. Il protège ton dashboard et reste sur ce PC, dans le fichier <code>.env</code>.</p>
     {% elif no_password %}
-    <h1>streamdash est ouvert dans sa fenêtre</h1>
+    <h1>RoadMaper est ouvert dans sa fenêtre</h1>
     <p>Ce dashboard s'utilise dans le logiciel. Si tu vois cette page dans sa fenêtre, ferme-le et relance-le.</p>
     {% else %}
     <h1>{{ settings.channel_name }}</h1>

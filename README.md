@@ -1,4 +1,4 @@
-# streamdash
+# RoadMaper
 
 Un dashboard et un bot Twitch pour suivre tes runs en stream : où tu en es dans
 le jeu, tes morts, ton chrono, tes succès. Tu cliques dans le dashboard, le chat
@@ -29,16 +29,16 @@ Le dashboard s'ouvre dans ton navigateur et te guide : mot de passe, compte
 Twitch, style, premier jeu. Garde la fenêtre noire ouverte pendant ton stream ; la
 fermer arrête aussi le bot.
 
-Twitch demande de déclarer une application pour connecter un bot. C'est gratuit,
-ça se fait une fois, et l'assistant donne les étapes.
+Pour le bot, clique sur **Se connecter avec Twitch** et accepte sur la page qui
+s'ouvre : il rejoint ton chat tout seul, sans clé à copier.
 
 ### En logiciel, sans navigateur (en cours d'essai)
 
 Double-clique sur **`construire_logiciel.bat`** : il fabrique
-`dist\streamdash\streamdash.exe`, qui affiche le dashboard dans sa propre fenêtre et
-marche sur un PC sans Python. Garde le dossier `streamdash` en entier.
+`dist\RoadMaper\RoadMaper.exe`, qui affiche le dashboard dans sa propre fenêtre et
+marche sur un PC sans Python. Garde le dossier `RoadMaper` en entier.
 
-Le logiciel range ses données à part, dans `%APPDATA%\streamdash`. Pour y retrouver
+Le logiciel range ses données à part, dans `%APPDATA%\RoadMaper`. Pour y retrouver
 celles de la version navigateur : **Paramètres**, **Logiciel**, **Choisir le
 dossier**. N'utilise ensuite que l'une des deux versions, sinon le bot répondrait
 en double.
@@ -142,18 +142,19 @@ python -m pytest
 | Dossier | Rôle |
 |---|---|
 | `bot.py` | Commandes du chat |
-| `logiciel.py`, `streamdash.spec` | Fenêtre du logiciel Windows et sa fabrication |
+| `logiciel.py`, `roadmaper.spec` | Fenêtre du logiciel Windows et sa fabrication |
 | `dashboard/` | Serveur Flask et interface (modules JavaScript, sans étape de build) |
 | `modules/run_model.py` | Types de run et champs modifiables |
 | `modules/settings_manager.py` | Thèmes, sections, commandes et leurs délais |
 | `modules/paths.py` | Emplacement de chaque fichier |
 
 Le bot et le dashboard sont deux process qui partagent les fichiers de
-`userdata/`, avec un verrou par fichier. `STREAMDASH_DATA=/un/dossier` lance une
+`userdata/`, avec un verrou par fichier. `ROADMAPER_DATA=/un/dossier` lance une
 instance isolée, sans toucher à tes données ni à ton `.env`.
 
-`DEFAULT_CLIENT_ID`, dans `modules/twitch_api.py`, évite à chaque utilisateur de
-déclarer sa propre application Twitch : renseigne-le si tu distribues ta version.
+`DEFAULT_CLIENT_ID`, dans `modules/twitch_api.py`, désigne l'application Twitch
+« RoadMaper ». Si tu distribues ta propre version, remplace-le par le tien (type
+de client « Public », aucun secret à fournir).
 
 ## Licence
 

@@ -29,7 +29,7 @@ async function show(step) {
     const panel = h('div', {}), foot = h('div', { class: 'row' }, next('Plus tard', 'quiet'));
     body.append(h('h1', {}, 'Relie ton compte Twitch'),
       h('p', {}, 'Le bot pourra répondre dans ton chat, et ton dashboard suivra tout seul le jeu affiché sur ta chaîne.'), panel, foot,
-      ...(store.desktop ? [h('p', { class: 'hint' }, 'Tu utilisais déjà streamdash dans ton navigateur ? ',
+      ...(store.desktop ? [h('p', { class: 'hint' }, 'Tu utilisais déjà RoadMaper dans ton navigateur ? ',
         h('button', { class: 'link', type: 'button', onclick: importData }, 'Reprendre mes données'))] : []));
     const accounts = await loadAccounts();
     if (accounts?.twitch.connected) foot.replaceChildren(next());
